@@ -376,7 +376,7 @@ shapes.
 | UI Framework | Vue 3 (Composition API, `<script setup>`) |
 | Language | TypeScript (strict mode) |
 | Desktop Shell | Electron 43 |
-| Build Tool | Vite 5 + vite-plugin-electron |
+| Build Tool | Vite 6 + vite-plugin-electron |
 | State Management | Pinia 2 |
 | Component Library | PrimeVue 4 (Aura theme) |
 | Markdown Rendering | markdown-it + highlight.js |
