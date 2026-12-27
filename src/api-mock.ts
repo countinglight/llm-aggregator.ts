@@ -179,6 +179,7 @@ export const mockApi: ElectronAPI = {
         backupPath: '/mock/data/purged-20260101_100000',
         warnings: [],
     }),
+    appAbout: async () => ({ version: '0.0.0', built: '', electron: '', chromium: '', node: '', v8: '', os: 'Browser' }),
     assistantReady: async () => mockAssistantStatus(),
     assistantStatus: async () => mockAssistantStatus(),
     assistantSetEnabled: async (enabled) => ({ ...mockAssistantStatus(), enabled }),

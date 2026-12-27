@@ -97,6 +97,9 @@ export const CH = {
   assistantDisconnect: 'assistant:disconnect',
   assistantReply: 'assistant:reply',
 
+  // About
+  appAbout: 'app:about',
+
   // Shell
   openExternal: 'openExternal',
 } as const

@@ -71,6 +71,9 @@ src/                                 electron/
 | `src/components/QAEditForm.vue` | Inline form for editing existing QA |
 | `src/components/QAMetadataBar.vue` | Metadata display (source, tags, date) |
 | `src/components/MarkdownRenderer.vue` | Markdown + syntax highlighting |
+| `src/components/HelpDialog.vue` | Help window: topics, search, page (pages in `src/help/pages.ts`) |
+| `src/components/AboutDialog.vue` | Help → About |
+| `shared/assistant/guides.ts` | Help pages shared by the Help window and the chat assistant |
 | `src/components/SettingsDialog.vue` | Data directory settings modal |
 | `src/stores/threadStore.ts` | Thread state (Pinia) |
 | `src/stores/qaStore.ts` | QA pair state (Pinia) |
@@ -170,6 +173,7 @@ All renderer↔main communication uses `ipcRenderer.invoke()` / `ipcMain.handle(
 | `assistantConnect(app)` / `assistantDisconnect()` | `AssistantConnectResult` | Install a chat app's plugin / remove all |
 | `onAssistantRequest(cb)` / `assistantReply(id, r)` | `() => void` / `void` | One chat request and its answer |
 | `onAssistantStatus(cb)` | `() => void` | Chat control state changed |
+| `appAbout()` | `AboutInfo` | App, Electron and OS versions for Help → About |
 | `onMenuAction(cb)` | `() => void` | Subscribe to native-menu clicks (main → renderer `menu-action`); returns an unsubscribe fn |
 
 ## Command Exposure (palette + menu)
@@ -187,6 +191,9 @@ Every end-user action lives in one registry: **`appCommands`** in `src/App.vue`
 
 - Commands that act on panel-owned state (selection, filters, Lens) are declared without a `run`
   and handled in that panel through `usePanelCommands` (`src/composables/usePanelCommands.ts`).
+
+Never show help or other long text with `dialog.showMessageBox`: on macOS it blocks Quit and does
+not scroll. Use a dialog in the renderer.
 
 **When adding a user action:** add it to `appCommands` (palette + menu-dispatch), add a menu item
 in `main.ts`, and — only for high-traffic actions — a toolbar/context button. The menu must be

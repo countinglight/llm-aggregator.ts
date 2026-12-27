@@ -7,7 +7,7 @@ import { initSecretsStorage } from './services/secretsService'
 import { loadSettings } from './services/settingsService'
 import { addSettingsChangeListener } from './services/settingsEvents'
 import { recoverThreadDeletions } from './services/threadDeletionService'
-import { ACCELERATORS, hintFor, renderKeys, styleForPlatform } from '../shared/accelerators'
+import { hintFor, styleForPlatform } from '../shared/accelerators'
 import { isSameAppNavigation, windowOpenAction } from './security/navigationPolicy'
 import type { SenderPolicy } from './ipc/senderPolicy'
 import { assistantWindowGone, stopBridge } from './services/assistant/assistantService'
@@ -48,14 +48,34 @@ const senderPolicy: SenderPolicy = {
   allowedOrigins: () => (appOrigin ? [appOrigin] : []),
 }
 
+// On macOS the menu bar outlives the window. A click then opens the window, and
+// the action waits until the renderer can receive it.
+let pendingMenuAction: string | null = null
+
+function sendMenuAction(action: string) {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) showMainWindow()
+    mainWindow.webContents.send('menu-action', action)
+    return
+  }
+  pendingMenuAction = action
+  showMainWindow()
+}
+
+function deliverPendingMenuAction() {
+  if (!pendingMenuAction) return
+  const action = pendingMenuAction
+  pendingMenuAction = null
+  sendMenuAction(action)
+}
+
 function createApplicationMenu() {
   const isMac = process.platform === 'darwin'
-  const mod = isMac ? 'Cmd' : 'Ctrl'
   const style = styleForPlatform(isMac)
   const lensEnabled = loadSettings().lensEnabled
 
   // Route a menu click to the renderer's central command registry (App.vue).
-  const send = (action: string) => () => mainWindow?.webContents.send('menu-action', action)
+  const send = (action: string) => () => sendMenuAction(action)
 
   // Menu labels treat a single `&` as a mnemonic marker and drop it, which
   // turned "Q&A" into "QA".
@@ -69,7 +89,8 @@ function createApplicationMenu() {
   // handled in the renderer (see handleGlobalKeydown), and registering them here
   // too would double-fire and hijack typing.
   const mi = (label: string, action: string) => {
-    const hint = hintFor(action, style)
+    // A lone "(?)" after a label reads as a mark on the item, not as a key.
+    const hint = action === 'app.shortcuts' ? '' : hintFor(action, style)
     return {
       id: action,
       label: escapeLabel(hint ? `${label}  (${hint})` : label),
@@ -77,73 +98,12 @@ function createApplicationMenu() {
     }
   }
 
-  /** The Keyboard Shortcuts block of the usage dialog, from the same table. */
-  const shortcutLines = ACCELERATORS.map(
-    (a) => `- ${renderKeys(a.keys, style)} : ${a.description}${a.context === 'Global' ? '' : `  [${a.context}]`}`,
-  ).join('\n')
-
-  const usageDetail = `Overview
-LLM Aggregator keeps a local, fully-editable archive of Q&A pairs captured from
-LLM chats (Claude, ChatGPT, Gemini, Copilot, …), organized into ordered "threads".
-Questions and answers are stored as Markdown files you own.
-
-Layout
-- Left panel: Threads (create, rename, tag, delete).
-- Middle panel: Search + Q&A list (navigate with Arrow keys).
-- Right panel: Q&A viewer / editor.
-
-Getting content in
-- New Q&A (${mod}+N): write or paste a pair; structured paste can create several at once.
-- Import → From file (${mod}+O): re-import an exported .md (single Q&A or a whole thread).
-- Import → From shared link (${mod}+Shift+O): paste a Claude / ChatGPT / Gemini / Copilot share URL
-  to import an entire conversation, split into Q&A pairs and grouped into a new thread.
-
-Organizing
-- Threads: create, rename (F2), tag, export (Thread → Export Selected Thread), and reorder
-  Q&As within a thread (Alt+Up / Alt+Down).
-- Q&A: edit (${hintFor('qa.edit', style)}), duplicate (${hintFor('qa.duplicate', style)}),
-  delete (${hintFor('qa.delete', style)}), export (${hintFor('io.export', style)}).
-- Views: Show All Q&As, Show Unthreaded, collapse the Threads / List panels.
-
-Search & optional AI
-- Search box (${mod}+F or /): full-text or tag search; switch scope to the whole archive.
-- LLM Lens: optional archive exploration panel. Enable it in Settings → AI; it requires
-  an OpenAI key and embeddings. Semantic search and metadata are available independently.
-
-Chat assistant
-- Tools → Connect Chat Assistant adds this app to Claude Desktop, ChatGPT desktop or
-  Gemini CLI. You can then ask there how the app works, search your archive, save answers
-  to it, and operate the window. It is off until you turn it on. What the chat app reads
-  from your archive goes to its provider.
-
-Discoverability
-- Every command is available in the Command Palette (${mod}+K) and in this application menu bar.
-- The most common actions also appear as toolbar buttons.
-  - Data directory, AI keys, and preferences live in Settings (${mod}+,).
-  - Application Status lives in Help; archive inspection and repair live in Tools.
-- This guide is always available from the menu bar via Help → Usage Information.
-
-Keyboard Shortcuts
-${shortcutLines}
-
-Note: ${mod}+Plus / ${mod}+Minus / ${mod}+0 zoom the whole window (a standard
-Electron behaviour). The Q&A content zoom under View is a separate, finer
-control and is reached from the menu or the Command Palette.`
-
-  const aboutDetail =
-    'A desktop application for organizing and searching your LLM conversation Q&A pairs.\n\n' +
-    'Built with Vue 3, TypeScript, Electron, and PrimeVue.\n' +
-    `Version: ${app.getVersion()}`
-
-  const showUsage = () =>
-    dialog.showMessageBox({ type: 'info', title: 'LLM Aggregator Usage', message: 'LLM Aggregator — Usage', detail: usageDetail })
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Electron menu template mixes role/separator/click item shapes; annotating each literal adds noise, not safety.
   const template: any[] = [
     ...(isMac ? [{
       label: app.name,
       submenu: [
-        { role: 'about' },
+        mi('About LLM Aggregator', 'app.about'),
         { type: 'separator' },
         mi('Settings…', 'app.settings'),
         { type: 'separator' },
@@ -356,25 +316,13 @@ control and is reached from the menu or the Command Palette.`
     {
       role: 'help',
       submenu: [
-        mi('Open Command Palette', 'app.commandPalette'),
+        mi('LLM Aggregator Help', 'app.help'),
         mi('Keyboard Shortcuts', 'app.shortcuts'),
+        { type: 'separator' },
+        mi('Open Command Palette', 'app.commandPalette'),
         mi('Application Status', 'view.status'),
         { type: 'separator' },
-        { label: 'Usage Information', click: showUsage },
-        ...(isMac ? [] : [
-          { type: 'separator' as const },
-          {
-            label: 'About LLM Aggregator',
-            click: () => {
-              dialog.showMessageBox({
-                type: 'info',
-                title: 'About LLM Aggregator',
-                message: 'LLM Aggregator',
-                detail: aboutDetail
-              })
-            }
-          }
-        ])
+        mi('About LLM Aggregator', 'app.about')
       ]
     }
   ]
@@ -521,6 +469,17 @@ function lockDownDefaultSession(): void {
 
 app.on('will-quit', stopBridge)
 
+// Quitting must always work. A window that hangs or refuses to close would
+// otherwise keep the app alive until it is killed from outside.
+const QUIT_TIMEOUT_MS = 4000
+app.once('before-quit', () => {
+  setTimeout(() => {
+    console.error('[main] quit did not finish in time, exiting')
+    stopBridge()
+    app.exit(0)
+  }, QUIT_TIMEOUT_MS)
+})
+
 app.whenReady().then(() => {
   if (!isFirstInstance) return
   // Must run before any secrets read: moves a legacy plaintext secrets.json aside
@@ -541,7 +500,7 @@ app.whenReady().then(() => {
   lockDownDefaultSession()
   createApplicationMenu()
   addSettingsChangeListener(() => createApplicationMenu())
-  registerIpcHandlers(senderPolicy)
+  registerIpcHandlers(senderPolicy, deliverPendingMenuAction)
   // Unpackaged runs (npm run dev) use Electron's own bundle, so macOS shows the Electron
   // icon in the Dock unless it is replaced here. A packaged app has its own icon.
   if (!app.isPackaged) app.dock?.setIcon(appIconPath)

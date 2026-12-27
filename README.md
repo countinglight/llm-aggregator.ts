@@ -446,7 +446,8 @@ a single button:
     standard reload / zoom / full-screen / dev-tools.
   - **Tools** — tag dictionary, embeddings, confidence annotation, **Inspect & Repair Archive**,
     **Connect Chat Assistant**, and Reset Archive.
-  - **Help** — Open Command Palette, Keyboard Shortcuts, Usage Information, About.
+  - **Help** — LLM Aggregator Help, Keyboard Shortcuts, Open Command Palette, Application Status,
+    About.
 
   Menu items show their keyboard shortcut as a hint in parentheses.
 
@@ -454,8 +455,9 @@ Every action on a toolbar, panel button, or right-click menu is also in the menu
 buttons inside an open form or dialog are not. Export, Delete, Favorite, Add Tag, and Move / Copy /
 Remove from Thread act on all highlighted rows, or on the open item when nothing is highlighted.
 
-An in-app **Usage Information** guide (overview, layout, import options, optional Lens, and the
-full shortcut list) is always available from **Help → Usage Information** in the menu bar.
+**Help → LLM Aggregator Help** opens the help window: a quick start, a guide to the window, the
+keyboard shortcuts and this manual, with search. It works offline. **Help → About LLM Aggregator**
+shows the version and what the app runs on, with a Copy button for bug reports.
 
 ## Settings and Status
 
@@ -470,7 +472,7 @@ self-hosted endpoint must be a complete base URL (for example,
 trusted. HTTPS is required for LAN endpoints. The temporary HTTP exception appears only in a
 development build and is rejected by packaged releases.
 
-Operational detail is available separately from **View → Application Status** or the Command
+Operational detail is available separately from **Help → Application Status** or the Command
 Palette. It reports archive location, tag configuration, configured provider/model, non-secret key
 provenance, model-catalog source, secure-storage availability, and active warnings.
 
@@ -796,7 +798,7 @@ or copies over the encrypted value; it only takes priority while the development
 active.
 
 Settings shows a compact key-source status and warnings if OS-backed encryption is unavailable
-(in which case keys cannot be saved). **View → Application Status** provides the full non-secret
+(in which case keys cannot be saved). **Help → Application Status** provides the full non-secret
 storage/backend report.
 
 #### Development environment overrides

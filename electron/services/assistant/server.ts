@@ -16,7 +16,7 @@ import { McpHandler } from '../../../shared/assistant/mcp'
 import type { CommandInfo, CommandResult } from '../../../shared/assistant/registry'
 import { bridgeInfoFile, savedCommandsFile } from './bridge'
 import { assistantHome, PLUGIN_NAME } from './files'
-import { guides } from './guides'
+import { guides } from '../../../shared/assistant/guides'
 import { appState, MESSAGES, openApp } from './launchState'
 
 const INSTRUCTIONS =

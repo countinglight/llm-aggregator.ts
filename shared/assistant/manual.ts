@@ -1,5 +1,5 @@
-/** Turns the README into help pages for the chat assistant. Pure: also used by the Vite configs. */
-import type { Guide } from '../../../shared/assistant/docsSearch'
+/** Turns the README into help pages. Pure: also used by the Vite configs. */
+import type { Guide } from './docsSearch'
 
 const NOT_FOR_USERS = new Set([
   'Table of Contents',
@@ -57,7 +57,7 @@ export const userManual = (markdown: string): string =>
 
 /**
  * Vite plugin: cuts the README before it is inlined, so the other chapters are
- * not even in the file that chat apps receive.
+ * not even in the files that chat apps and the window receive.
  */
 export function userManualPlugin() {
   return {

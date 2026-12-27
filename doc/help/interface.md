@@ -44,4 +44,4 @@ Every action above is also in the menu bar and in the Command Palette (Ctrl/Cmd+
 - **View**: search options, favorites, sort order, dark mode, Lens, panels and zoom.
 - **Tools**: tag dictionary, embeddings, confidence annotation, archive inspection and repair,
   **Connect Chat Assistant**, and archive reset.
-- **Help**: Command Palette, keyboard shortcuts, application status and usage information.
+- **Help**: this help, keyboard shortcuts, Command Palette, application status and About.

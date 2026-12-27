@@ -3,7 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import electron from 'vite-plugin-electron'
 import renderer from 'vite-plugin-electron-renderer'
 import { resolve } from 'path'
-import { userManualPlugin } from './electron/services/assistant/manual'
+import { userManualPlugin } from './shared/assistant/manual'
 import { fileURLToPath } from 'url'
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
@@ -15,15 +15,19 @@ function onRollupWarn(warning: { code?: string; id?: string | null }, warn: (war
   warn(warning)
 }
 
+const define = { __BUILD_DATE__: JSON.stringify(new Date().toISOString()) }
+
 export default defineConfig({
   plugins: [
     vue(),
+    userManualPlugin(),
     electron([
       {
         entry: 'electron/main.ts',
         // No-op: Electron is launched by VS Code debugger, not by this plugin
         onstart() {},
         vite: {
+            define,
           build: {
             outDir: 'dist-electron',
             rollupOptions: {

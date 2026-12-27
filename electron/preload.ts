@@ -456,9 +456,22 @@ export interface ElectronAPI {
   // Open a rendered-content link in the system browser. Resolves { ok:false }
   // when the URL is not an accepted https:/mailto: link.
   openExternal: (url: string) => Promise<{ ok: boolean }>
+  /** Versions shown in Help → About. */
+  appAbout: () => Promise<AboutInfo>
 
   // Native application menu → renderer. Returns an unsubscribe function.
   onMenuAction: (callback: (action: string) => void) => () => void
+}
+
+export interface AboutInfo {
+  version: string
+  /** ISO time, or '' when the build did not record it. */
+  built: string
+  electron: string
+  chromium: string
+  node: string
+  v8: string
+  os: string
 }
 
 export interface QAPairData {
@@ -680,6 +693,7 @@ const api: ElectronAPI = {
   },
 
   openExternal: (url) => call(CH.openExternal, url),
+  appAbout: () => call(CH.appAbout),
 
   onMenuAction: (callback) => {
     const handler = (_event: IpcRendererEvent, action: unknown) => {

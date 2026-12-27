@@ -38,4 +38,11 @@ describe('application menu', () => {
   it('has exactly one panel handler for each panel-routed command', () => {
     expect([...handlerIds].sort()).toEqual([...panelIds].sort())
   })
+
+  it('uses no native message box, which blocks Quit on macOS while it is open', () => {
+    const files = readdirSync(join(root, 'electron'), { recursive: true, encoding: 'utf-8' }).filter((f) => f.endsWith('.ts'))
+    expect(files.length).toBeGreaterThan(20)
+    const offenders = files.filter((f) => readFileSync(join(root, 'electron', f), 'utf-8').includes('showMessageBox'))
+    expect(offenders).toEqual([])
+  })
 })
