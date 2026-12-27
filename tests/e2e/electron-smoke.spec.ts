@@ -63,4 +63,17 @@ test.describe('Electron 43 fundamentals', () => {
       bridgeType: 'function',
     })
   })
+
+  test('@smoke quits while Help is open', async ({ electronApp, window }) => {
+    await expect(window.locator('.app-container')).toBeVisible()
+    // The renderer listens for menu clicks shortly after it is drawn.
+    await expect(async () => {
+      await electronApp.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('app.help')?.click())
+      await expect(window.getByTestId('help-dialog')).toBeVisible({ timeout: 1000 })
+    }).toPass({ timeout: 15000 })
+
+    const exited = new Promise<number | null>((resolve) => electronApp.process().once('exit', resolve))
+    await electronApp.evaluate(({ app }) => { setTimeout(() => app.quit()) })
+    expect(await exited).toBe(0)
+  })
 })
