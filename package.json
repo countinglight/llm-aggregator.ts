@@ -21,7 +21,7 @@
     "check:dependencies": "node scripts/check-dependency-baseline.mjs",
     "check:line-endings": "node scripts/check-line-endings.mjs",
     "fix:line-endings": "node scripts/check-line-endings.mjs --fix",
-    "build:icons": "echo 'Generate icons from build/llm-aggregator.svg using electron-icon-builder or online tools. Output to public/icons. See build/README.md'",
+    "build:icons": "python scripts/icon/draw.py",
     "electron:dev": "vite --config vite.config.mts",
     "electron:prod": "set NODE_ENV=production&& npm run build && electron .",
     "electron:build": "npm run check && electron-builder --config electron-builder.yml",

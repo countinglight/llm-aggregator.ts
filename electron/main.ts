@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, dialog, session } from 'electron'
+import { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session } from 'electron'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
 import { existsSync } from 'fs'
@@ -471,8 +471,28 @@ function showMainWindow() {
   mainWindow.focus()
 }
 
+const appIconPath = join(__dirname, '../public/icons/llm-aggregator.png')
+
+/** The app icon without its transparent margin, scaled to the size a tray expects. */
+function createTrayImage() {
+  // The artwork fills the middle 824 px of the 1024 px file (scripts/icon/draw.py).
+  const face = nativeImage.createFromPath(appIconPath).crop({ x: 100, y: 100, width: 824, height: 824 })
+  if (process.platform !== 'darwin') return face.resize({ width: 32, height: 32, quality: 'best' })
+  const image = nativeImage.createEmpty()
+  for (const scaleFactor of [1, 2]) {
+    const size = 18 * scaleFactor
+    image.addRepresentation({
+      scaleFactor,
+      width: size,
+      height: size,
+      buffer: face.resize({ width: size, height: size, quality: 'best' }).toPNG(),
+    })
+  }
+  return image
+}
+
 function createTray() {
-  tray = new Tray(join(__dirname, '../public/icons/llm-aggregator.png'))
+  tray = new Tray(createTrayImage())
   tray.setToolTip('LLM Aggregator')
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open LLM Aggregator', click: showMainWindow },
@@ -522,6 +542,10 @@ app.whenReady().then(() => {
   createApplicationMenu()
   addSettingsChangeListener(() => createApplicationMenu())
   registerIpcHandlers(senderPolicy)
+  // Unpackaged runs (npm run dev) use Electron's own bundle, so macOS shows the Electron
+  // icon in the Dock unless it is replaced here. A packaged app has its own icon.
+  if (!app.isPackaged) app.dock?.setIcon(appIconPath)
+
   createTray()
   createWindow()
 
