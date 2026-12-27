@@ -219,16 +219,18 @@ Parsing rules:
 ### Exporting a QA pair
 
 1. Select a QA in the list.
-2. Click **Export** in the content panel toolbar, or press `X`.
+2. Click **Export** in the content panel toolbar, choose **File → Export Selected Q&A**, or press
+   `Ctrl/Cmd+Shift+E`.
 3. A Save dialog opens. Choose a filename and location.
 4. The file is written as a portable Markdown file and a success toast is shown.
 
 ### Exporting a thread
 
-1. Hover over a thread in the Threads panel.
-2. Click the download icon (Export) button that appears next to Rename and Delete.
-3. Alternatively, select the thread and press `X` with no QA selected.
-4. A Save dialog opens. The file contains all thread QAs in order, plus thread metadata.
+1. Select the thread and choose **Thread → Export Selected Thread** from the menu bar (also in the
+   Command Palette).
+2. Alternatively, hover over the thread in the Threads panel and click the download icon, or
+   right-click the thread and choose **Export**.
+3. A Save dialog opens. The file contains all thread QAs in order, plus thread metadata.
 
 ### Importing
 
@@ -432,15 +434,24 @@ a single button:
 - **Command Palette** (`Ctrl/Cmd+K`) — a searchable list of every command. Type to filter, `Enter`
   to run. Each entry shows its keyboard shortcut, if any.
 - **Application menu bar** — the same commands, grouped into menus:
-  - **File** — New Q&A, Import from File, Import from Shared Link, Export Selected, Settings.
-  - **Q&A** — Edit / Duplicate / Delete Selected, Save Changes, Move Up / Down in Thread.
-  - **Thread** — New Thread, Rename Selected Thread, Show All Q&As, Show Unthreaded Q&As.
-  - **View** — Focus Search, Toggle Dark Mode, LLM Lens when enabled, panel visibility, content
-    zoom, and standard reload / zoom / full-screen / dev-tools.
+  - **File** — New Thread, New Q&A, Import from File, Import from Shared Link, Export Selected Q&A,
+    Settings.
+  - **Q&A** — open; edit, duplicate, export, delete; save or cancel an edit; favorite, add tag,
+    suggest title & tags, AI metadata; move / copy / remove between threads; reorder and merge
+    within a thread; select all / clear selection.
+  - **Thread** — open, rename, suggest title, export, delete; save search results as a thread;
+    select all / clear selection; Show All / Unthreaded Q&As; filter and sort the thread list.
+  - **View** — archive search results, favorites, recently accessed, Q&A sort order; search type and
+    scope; Dark Mode; every LLM Lens action when enabled; panel visibility, content zoom, and
+    standard reload / zoom / full-screen / dev-tools.
   - **Tools** — tag dictionary, embeddings, confidence annotation, and **Inspect & Repair Archive**.
   - **Help** — Open Command Palette, Keyboard Shortcuts, Usage Information, About.
 
   Menu items show their keyboard shortcut as a hint in parentheses.
+
+Every action on a toolbar, panel button, or right-click menu is also in the menu bar; only the
+buttons inside an open form or dialog are not. Export, Delete, Favorite, Add Tag, and Move / Copy /
+Remove from Thread act on all highlighted rows, or on the open item when nothing is highlighted.
 
 An in-app **Usage Information** guide (overview, layout, import options, optional Lens, and the
 full shortcut list) is always available from **Help → Usage Information** in the menu bar.
@@ -497,7 +508,7 @@ high-traffic actions — the Command Palette and menu bar are the complete refer
 | Delete or Backspace | Delete selected Q&A (with confirmation) | Q&A selected |
 | Alt+Up | Move selected Q&A up in thread | Thread mode |
 | Alt+Down | Move selected Q&A down in thread | Thread mode |
-| Ctrl/Cmd+Shift+E | Export selected Q&A or thread to file | Q&A or thread selected |
+| Ctrl/Cmd+Shift+E | Export selected Q&A (or the thread, if no Q&A is selected) | Q&A or thread selected |
 | Ctrl/Cmd+O | Import from file | Global |
 | Ctrl/Cmd+Shift+O | Import from shared link | Global |
 | ? | Show keyboard shortcuts | Global |

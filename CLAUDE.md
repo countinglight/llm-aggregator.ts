@@ -173,8 +173,13 @@ Every end-user action lives in one registry: **`appCommands`** in `src/App.vue`
 - Cross-component actions use the existing `llm:*` window-event pattern (e.g. `llm:new-thread`,
   `llm:show-all-qas`, `llm:import-shared-link`), with listeners in the owning component.
 
+- Commands that act on panel-owned state (selection, filters, Lens) are declared without a `run`
+  and handled in that panel through `usePanelCommands` (`src/composables/usePanelCommands.ts`).
+
 **When adding a user action:** add it to `appCommands` (palette + menu-dispatch), add a menu item
-in `main.ts`, and — only for high-traffic actions — a toolbar/context button.
+in `main.ts`, and — only for high-traffic actions — a toolbar/context button. The menu must be
+complete: no toolbar, panel, or context-menu action may exist without a menu item (controls inside
+an open form or dialog are exempt). `tests/unit/menuCompleteness.test.ts` checks the wiring.
 
 ## Shared-Link Import
 

@@ -47,6 +47,10 @@ function createApplicationMenu() {
   // Route a menu click to the renderer's central command registry (App.vue).
   const send = (action: string) => () => mainWindow?.webContents.send('menu-action', action)
 
+  // Menu labels treat a single `&` as a mnemonic marker and drop it, which
+  // turned "Q&A" into "QA".
+  const escapeLabel = (label: string) => label.replace(/&/g, '&&')
+
   // App-action menu item. The shortcut shown is looked up from
   // `shared/accelerators.ts` by command id, never passed in by hand — hand-typed
   // hints are exactly what drifted from the handler before (issue #8).
@@ -58,7 +62,7 @@ function createApplicationMenu() {
     const hint = hintFor(action, style)
     return {
       id: action,
-      label: hint ? `${label}  (${hint})` : label,
+      label: escapeLabel(hint ? `${label}  (${hint})` : label),
       click: send(action),
     }
   }
@@ -85,7 +89,8 @@ Getting content in
   to import an entire conversation, split into Q&A pairs and grouped into a new thread.
 
 Organizing
-- Threads: create, rename (F2), tag, and reorder Q&As within a thread (Alt+Up / Alt+Down).
+- Threads: create, rename (F2), tag, export (Thread → Export Selected Thread), and reorder
+  Q&As within a thread (Alt+Up / Alt+Down).
 - Q&A: edit (${hintFor('qa.edit', style)}), duplicate (${hintFor('qa.duplicate', style)}),
   delete (${hintFor('qa.delete', style)}), export (${hintFor('io.export', style)}).
 - Views: Show All Q&As, Show Unthreaded, collapse the Threads / List panels.
@@ -144,7 +149,7 @@ control and is reached from the menu or the Command Palette.`
         { type: 'separator' },
         mi('Import from File…', 'io.importFile'),
         mi('Import from Shared Link…', 'io.importSharedLink'),
-        mi('Export Selected Q&A / Thread…', 'io.export'),
+        mi('Export Selected Q&A…', 'io.export'),
         { type: 'separator' },
         ...(isMac ? [] : [mi('Settings…', 'app.settings'), { type: 'separator' }]),
         isMac ? { role: 'close' } : { role: 'quit' }
@@ -171,33 +176,119 @@ control and is reached from the menu or the Command Palette.`
       ]
     },
     {
-      label: 'Q&A',
+      label: escapeLabel('Q&A'),
       submenu: [
+        mi('Open Q&A…', 'qa.open'),
+        { type: 'separator' },
         mi('Edit Selected', 'qa.edit'),
         mi('Duplicate Selected', 'qa.duplicate'),
-        mi('Delete Selected', 'qa.delete'),
+        mi('Export Selected…', 'io.export'),
+        mi('Delete Selected…', 'qa.delete'),
         mi('Save Changes', 'qa.save'),
+        mi('Cancel Editing', 'qa.cancelEdit'),
+        { type: 'separator' },
+        mi('Add / Remove Favorite', 'qa.toggleFavorite'),
+        mi('Add Tag to Selected…', 'qa.addTag'),
+        mi('Suggest Title & Tags', 'qa.suggest'),
+        mi('Generate AI Metadata', 'qa.aiMetadata'),
+        { type: 'separator' },
+        mi('Move Selected to Thread…', 'qa.moveToThread'),
+        mi('Copy Selected to Thread…', 'qa.copyToThread'),
+        mi('Remove Selected from Thread', 'qa.removeFromThread'),
         { type: 'separator' },
         mi('Move Up in Thread', 'qa.moveUp'),
-        mi('Move Down in Thread', 'qa.moveDown')
+        mi('Move Down in Thread', 'qa.moveDown'),
+        mi('Move to Start of Thread', 'qa.moveToStart'),
+        mi('Move to End of Thread', 'qa.moveToEnd'),
+        mi('Merge with Next in Thread…', 'qa.mergeNext'),
+        { type: 'separator' },
+        mi('Select All Q&As', 'qa.selectAll'),
+        mi('Clear Q&A Selection', 'qa.clearSelection')
       ]
     },
     {
       label: 'Thread',
       submenu: [
-        // "New Thread" now lives under File with the other creation verbs.
+        // "New Thread" lives under File with the other creation verbs.
+        mi('Open Thread…', 'thread.open'),
+        { type: 'separator' },
         mi('Rename Selected Thread', 'thread.rename'),
+        mi('Suggest Thread Title', 'thread.suggestTitle'),
+        mi('Export Selected Thread…', 'thread.export'),
+        mi('Delete Selected Thread…', 'thread.delete'),
+        mi('Save Search Results as Thread…', 'thread.saveSearch'),
+        { type: 'separator' },
+        mi('Select All Threads', 'thread.selectAll'),
+        mi('Clear Thread Selection', 'thread.clearSelection'),
         { type: 'separator' },
         mi('Show All Q&As', 'view.showAll'),
-        mi('Show Unthreaded Q&As', 'view.showUnthreaded')
+        mi('Show Unthreaded Q&As', 'view.showUnthreaded'),
+        { type: 'separator' },
+        mi('Filter by Name…', 'thread.filterByName'),
+        mi('Filter by Content…', 'thread.filterByContent'),
+        mi('Filter by Tag…', 'thread.filterByTag'),
+        mi('Show / Hide Date Filter', 'thread.filterByDate'),
+        mi('Show / Hide Tags', 'thread.toggleTagBox'),
+        mi('Clear Filters', 'thread.clearFilters'),
+        {
+          label: 'Sort Threads',
+          submenu: [
+            mi('By Name', 'thread.sortByName'),
+            mi('By Most Recent', 'thread.sortByRecent'),
+            mi('By Size', 'thread.sortBySize')
+          ]
+        }
       ]
     },
     {
       label: 'View',
       submenu: [
+        mi('Show Archive Search Results', 'view.showSearchResults'),
+        mi('Show Favorites Only (On / Off)', 'view.favorites'),
+        mi('Show Recently Accessed Only (On / Off)', 'view.recent'),
+        {
+          label: escapeLabel('Sort Q&As'),
+          submenu: [
+            mi('By Date', 'view.sortQAsByDate'),
+            mi('By Title', 'view.sortQAsByTitle')
+          ]
+        },
+        { type: 'separator' },
         mi('Focus Search', 'search.focus'),
+        {
+          label: 'Search',
+          submenu: [
+            mi('Run Search', 'search.run'),
+            mi('Clear Search', 'search.clear'),
+            { type: 'separator' },
+            mi('Full Text', 'search.fullText'),
+            mi('Tags', 'search.tags'),
+            mi('Semantic', 'search.semantic'),
+            { type: 'separator' },
+            mi('In This Thread', 'search.scopeThread'),
+            mi('In Whole Archive', 'search.scopeArchive')
+          ]
+        },
+        { type: 'separator' },
         mi('Toggle Dark Mode', 'view.darkMode'),
-        ...(lensEnabled ? [mi('Toggle LLM Lens', 'view.lens')] : []),
+        ...(lensEnabled ? [{
+          label: 'LLM Lens',
+          submenu: [
+            mi('Toggle LLM Lens', 'view.lens'),
+            { type: 'separator' },
+            mi('Brief', 'lens.brief'),
+            mi('Prior Art', 'lens.priorArt'),
+            mi('Steelman', 'lens.steelman'),
+            mi('Gaps', 'lens.gaps'),
+            mi('Concept', 'lens.concept'),
+            { type: 'separator' },
+            mi('Run Query', 'lens.run'),
+            mi('Show Prompt History', 'lens.history'),
+            mi('Copy Result', 'lens.copy'),
+            mi('Save Result as Q&A…', 'lens.saveAsQA'),
+            mi('Reset Token Counters', 'lens.resetTokens')
+          ]
+        }] : []),
         { type: 'separator' },
         mi('Toggle Threads Panel', 'view.toggleThreads'),
         mi('Toggle List Panel', 'view.toggleList'),

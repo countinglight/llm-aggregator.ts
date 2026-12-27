@@ -12,7 +12,9 @@ import ContextMenu from 'primevue/contextmenu'
 import Menu from 'primevue/menu'
 import type { MenuItem } from 'primevue/menuitem'
 import QAEditor from './QAEditor.vue'
+import ItemPickerDialog from './ItemPickerDialog.vue'
 import { useSelectionModel } from '../composables/useSelectionModel'
+import { usePanelCommands } from '../composables/usePanelCommands'
 
 const threadStore = useThreadStore()
 const qaStore = useQAStore()
@@ -34,6 +36,8 @@ watch(() => uiStore.showQAEditor, (val) => {
     const canAdd = !!threadStore.selectedThreadId || uiStore.showAllQAs || uiStore.showUnthreaded
     if (canAdd || hasDraft) {
       showEditor.value = true
+    } else {
+      info('Choose where to add it', 'Select a thread, or Show All Q&As, then create the Q&A.')
     }
     uiStore.showQAEditor = false
   }
@@ -342,6 +346,12 @@ const moveMenu = ref<InstanceType<typeof Menu> | null>(null)
 
 watch(displayedItems, (items) => selection.prune(items))
 
+// Viewing a Q&A outside the highlighted set (opening a thread, creating a Q&A)
+// ends that selection, so "selected" never means a row the user has left.
+watch(() => qaStore.selectedPairId, (id) => {
+  if (id && !selection.isSelected(id)) selection.clear()
+})
+
 async function moveQAToThread(id: string, targetTid: string) {
   const fromTid = threadStore.selectedThreadId
   try {
@@ -497,8 +507,7 @@ function bulkDelete() {
   })
 }
 
-async function bulkMoveToThread(targetTid: string) {
-  const ids = [...selection.selectedIds.value]
+async function bulkMoveToThread(targetTid: string, ids = [...selection.selectedIds.value]) {
   const fromTid = threadStore.selectedThreadId
   try {
     for (const id of ids) {
@@ -520,8 +529,7 @@ async function bulkMoveToThread(targetTid: string) {
   }
 }
 
-async function bulkCopyToThread(targetTid: string) {
-  const ids = [...selection.selectedIds.value]
+async function bulkCopyToThread(targetTid: string, ids = [...selection.selectedIds.value]) {
   for (const id of ids) {
     await threadStore.addToThread(targetTid, id)
   }
@@ -552,6 +560,202 @@ async function bulkExport() {
   }
   toast.add({ severity: 'success', summary: `Exported ${saved} QA`, life: 2000 })
 }
+
+// ─── Application-menu / palette counterparts of the context menu ─────────────
+/** What "selected" means to a menu command: the highlighted rows, else the viewed Q&A. */
+function commandTargets(): string[] {
+  const ids = [...selection.selectedIds.value]
+  if (ids.length > 0) return ids
+  if (qaStore.selectedPairId) return [qaStore.selectedPairId]
+  toast.add({ severity: 'info', summary: 'No Q&A selected', detail: 'Select a Q&A first.', life: 3000 })
+  return []
+}
+
+function info(summary: string, detail: string) {
+  toast.add({ severity: 'info', summary, detail, life: 3000 })
+}
+
+/** True (after telling the user) while an unsaved edit blocks changing Q&A. */
+function blockedByEdit(): boolean {
+  if (!uiStore.isEditing) return false
+  info('Finish editing first', 'Save or cancel the current edit.')
+  return true
+}
+
+function deleteTargets() {
+  if (blockedByEdit()) return
+  const ids = commandTargets()
+  if (ids.length > 1) {
+    bulkDelete()
+  } else if (ids.length === 1) {
+    selectPair(ids[0])
+    window.dispatchEvent(new Event('llm:delete-selected-qa'))
+  }
+}
+
+function exportTargets() {
+  const ids = commandTargets()
+  if (ids.length > 1) {
+    void bulkExport()
+  } else if (ids.length === 1) {
+    // An open edit pins the viewed Q&A, so a different row cannot be exported.
+    if (ids[0] !== qaStore.selectedPairId && blockedByEdit()) return
+    selectPair(ids[0])
+    window.dispatchEvent(new Event('llm:export-selected-qa'))
+  }
+}
+
+type PickerMode = 'move' | 'copy' | 'remove' | 'open'
+const showPicker = ref(false)
+const pickerMode = ref<PickerMode>('move')
+const pickerIds = ref<string[]>([])
+const pickerHeader = computed(() => {
+  const what = pickerIds.value.length === 1 ? 'Q&A' : `${pickerIds.value.length} Q&As`
+  switch (pickerMode.value) {
+    case 'move': return `Move ${what} to Thread`
+    case 'copy': return `Copy ${what} to Thread`
+    case 'remove': return `Remove ${what} from Thread`
+    default: return 'Open Q&A'
+  }
+})
+const pickerSubmitLabel = computed(
+  () => ({ move: 'Move', copy: 'Copy', remove: 'Remove', open: 'Open' })[pickerMode.value],
+)
+const pickerOptions = computed(() => {
+  if (!showPicker.value) return []
+  const ids = pickerIds.value
+  if (pickerMode.value === 'open') {
+    return displayedItems.value.map((id) => ({ id, name: qaStore.pairs[id]?.title || 'Untitled' }))
+  }
+  if (pickerMode.value === 'remove') {
+    return threadStore.sortedThreadIds
+      .filter((tid) => ids.some((id) => threadStore.threads[tid].items.includes(id)))
+      .map((tid) => ({ id: tid, name: threadStore.threads[tid].name }))
+  }
+  if (ids.length === 1) return threadStore.threadsNotContaining(ids[0])
+  return threadStore.sortedThreadIds
+    .filter((tid) => tid !== threadStore.selectedThreadId)
+    .map((tid) => ({ id: tid, name: threadStore.threads[tid].name }))
+})
+
+function openPicker(mode: PickerMode) {
+  if (mode === 'open' && blockedByEdit()) return
+  const ids = mode === 'open' ? [] : commandTargets()
+  if (mode !== 'open' && ids.length === 0) return
+  pickerMode.value = mode
+  pickerIds.value = ids
+  showPicker.value = true
+}
+
+function onPicked(picked: string) {
+  const ids = pickerIds.value
+  showPicker.value = false
+  switch (pickerMode.value) {
+    case 'open':
+      selection.handleClick(picked, displayedItems.value)
+      selectPair(picked)
+      break
+    case 'remove':
+      void removeFromThread(picked, ids)
+      break
+    case 'move':
+      void (ids.length === 1 ? moveQAToThread(ids[0], picked) : bulkMoveToThread(picked, ids))
+      break
+    case 'copy':
+      if (ids.length === 1) copyQAToThread(ids[0], picked)
+      else void bulkCopyToThread(picked, ids)
+  }
+}
+
+async function removeFromThread(tid: string, ids: string[]) {
+  const viewingThread = tid === threadStore.selectedThreadId && !uiStore.showAllQAs && !uiStore.showUnthreaded
+  for (const id of ids) await threadStore.removeFromThread(tid, id)
+  if (viewingThread && qaStore.selectedPairId && ids.includes(qaStore.selectedPairId)) {
+    qaStore.selectedPairId = null
+  }
+  toast.add({ severity: 'info', summary: 'Removed from thread', life: 2000 })
+}
+
+/** In a thread, "this thread" is unambiguous; elsewhere ask which one. */
+function removeTargetsFromThread() {
+  if (blockedByEdit()) return
+  const tid = threadStore.selectedThreadId
+  if (tid && !uiStore.showAllQAs && !uiStore.showUnthreaded) {
+    const ids = commandTargets()
+    if (ids.length > 0) void removeFromThread(tid, ids)
+  } else {
+    openPicker('remove')
+  }
+}
+
+/** Mixed selections become all-favorite first, so one click never swaps them. */
+function toggleFavoriteTargets() {
+  const ids = commandTargets()
+  const missing = ids.filter((id) => !qaStore.favoritePairIds.includes(id))
+  for (const id of missing.length > 0 ? missing : ids) qaStore.toggleFavorite(id)
+}
+
+/** The tag field lives in the bulk toolbar, which needs a highlighted row. */
+function focusAddTag() {
+  const ids = commandTargets()
+  if (ids.length === 0) return
+  if (selection.selectedCount.value === 0) selection.handleClick(ids[0], displayedItems.value)
+  uiStore.setListCollapsed(false)
+  void nextTick(() => (document.querySelector('[data-testid="qa-bulk-tag"]') as HTMLInputElement | null)?.focus())
+}
+
+function openSaveSearchAsThread() {
+  if (!uiStore.globalSearchResultIds) {
+    info('No archive search', 'Search with the scope set to Archive, then save the results as a thread.')
+    return
+  }
+  uiStore.setListCollapsed(false)
+  showSaveAsThread.value = true
+}
+
+function runSearch() {
+  if (uiStore.searchQuery.trim()) {
+    void doSearch()
+    return
+  }
+  focusSearchInput()
+}
+
+function focusSearchInput() {
+  uiStore.setListCollapsed(false)
+  void nextTick(() => (document.querySelector('[data-testid="search-input"]') as HTMLInputElement | null)?.focus())
+}
+
+function setSearch(options: { type?: typeof uiStore.searchType; scope?: typeof uiStore.searchScope }) {
+  if (options.type) uiStore.searchType = options.type
+  if (options.scope) uiStore.searchScope = options.scope
+  focusSearchInput()
+}
+
+usePanelCommands({
+  'qa.open': () => openPicker('open'),
+  'qa.delete': deleteTargets,
+  'io.export': exportTargets,
+  'qa.moveToThread': () => openPicker('move'),
+  'qa.copyToThread': () => openPicker('copy'),
+  'qa.removeFromThread': removeTargetsFromThread,
+  'qa.toggleFavorite': toggleFavoriteTargets,
+  'qa.addTag': focusAddTag,
+  'qa.selectAll': selectAllQAs,
+  'qa.clearSelection': () => selection.clear(),
+  'view.favorites': () => setQuickView('favorites'),
+  'view.recent': () => setQuickView('recent'),
+  'view.sortQAsByDate': () => { uiStore.sortBy = 'date' },
+  'view.sortQAsByTitle': () => { uiStore.sortBy = 'title' },
+  'search.run': runSearch,
+  'search.clear': clearSearch,
+  'search.fullText': () => setSearch({ type: 'full-text' }),
+  'search.tags': () => setSearch({ type: 'tags' }),
+  'search.semantic': () => setSearch({ type: 'semantic' }),
+  'search.scopeThread': () => setSearch({ scope: 'thread' }),
+  'search.scopeArchive': () => setSearch({ scope: 'archive' }),
+  'thread.saveSearch': openSaveSearchAsThread,
+})
 
 function onQAListKeydown(e: KeyboardEvent) {
   const items = displayedItems.value
@@ -943,6 +1147,14 @@ function onQAListKeydown(e: KeyboardEvent) {
       ref="qaContextMenu"
       :model="qaContextItems"
       data-testid="qa-context-menu"
+    />
+
+    <ItemPickerDialog
+      v-model:visible="showPicker"
+      :header="pickerHeader"
+      :submit-label="pickerSubmitLabel"
+      :options="pickerOptions"
+      @submit="onPicked"
     />
 
     <!-- QA Editor dialog -->

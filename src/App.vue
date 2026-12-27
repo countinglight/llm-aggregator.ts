@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { runPanelCommand } from './composables/usePanelCommands'
 import { computed, nextTick, onMounted, onUnmounted, ref, onErrorCaptured } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import Toast from 'primevue/toast'
@@ -90,8 +91,11 @@ interface AppCommand {
   run: () => void
 }
 
-/** `shortcut` is looked up, so a command and its hint cannot disagree. */
-function cmd(id: string, label: string, run: () => void): AppCommand {
+/**
+ * `shortcut` is looked up, so a command and its hint cannot disagree. Without a
+ * `run`, the command goes to the panel that registered its id (usePanelCommands).
+ */
+function cmd(id: string, label: string, run: () => void = () => runPanelCommand(id)): AppCommand {
   return { id, label, shortcut: hintFor(id, chordStyle), run }
 }
 
@@ -100,15 +104,59 @@ const appCommands: AppCommand[] = [
   cmd('qa.new', 'New Q&A', openQAEditor),
   cmd('qa.edit', 'Edit Selected Q&A', requestEditSelectedQA),
   cmd('qa.duplicate', 'Duplicate Selected Q&A', requestDuplicateSelectedQA),
-  cmd('qa.delete', 'Delete Selected Q&A', requestDeleteSelectedQA),
+  cmd('qa.delete', 'Delete Selected Q&A'),
   cmd('qa.save', 'Save Changes', requestSaveCurrentEdit),
-  cmd('qa.moveUp', 'Move Q&A Up in Thread', () => void moveSelectedQA(-1)),
-  cmd('qa.moveDown', 'Move Q&A Down in Thread', () => void moveSelectedQA(1)),
-  cmd('io.export', 'Export Selected Q&A / Thread', requestExportSelected),
+  cmd('qa.cancelEdit', 'Cancel Editing', requestCancelCurrentEdit),
+  cmd('qa.open', 'Open Q&A'),
+  cmd('qa.toggleFavorite', 'Add / Remove Favorite'),
+  cmd('qa.addTag', 'Add Tag to Selected Q&A'),
+  cmd('qa.suggest', 'Suggest Title & Tags'),
+  cmd('qa.aiMetadata', 'Generate AI Metadata'),
+  cmd('qa.moveToThread', 'Move Selected Q&A to Thread'),
+  cmd('qa.copyToThread', 'Copy Selected Q&A to Thread'),
+  cmd('qa.removeFromThread', 'Remove Selected Q&A from Thread'),
+  cmd('qa.moveUp', 'Move Q&A Up in Thread'),
+  cmd('qa.moveDown', 'Move Q&A Down in Thread'),
+  cmd('qa.moveToStart', 'Move Q&A to Start of Thread'),
+  cmd('qa.moveToEnd', 'Move Q&A to End of Thread'),
+  cmd('qa.mergeNext', 'Merge with Next Q&A in Thread'),
+  cmd('qa.selectAll', 'Select All Q&As'),
+  cmd('qa.clearSelection', 'Clear Q&A Selection'),
+  // Export is two commands, one per scope. Selecting a thread also selects its
+  // first Q&A, so a combined "Q&A, else thread" command rarely reaches the thread.
+  cmd('io.export', 'Export Selected Q&A'),
   cmd('io.importFile', 'Import from File', () => void importFile()),
   cmd('io.importSharedLink', 'Import from Shared Link', openSharedLinkImport),
   cmd('thread.new', 'New Thread', requestNewThread),
   cmd('thread.rename', 'Rename Selected Thread', requestRenameSelectedThread),
+  cmd('thread.open', 'Open Thread'),
+  cmd('thread.suggestTitle', 'Suggest Thread Title'),
+  cmd('thread.export', 'Export Selected Thread'),
+  cmd('thread.delete', 'Delete Selected Thread'),
+  cmd('thread.saveSearch', 'Save Search Results as Thread'),
+  cmd('thread.selectAll', 'Select All Threads'),
+  cmd('thread.clearSelection', 'Clear Thread Selection'),
+  cmd('thread.filterByName', 'Filter Threads by Name'),
+  cmd('thread.filterByContent', 'Filter Threads by Content'),
+  cmd('thread.filterByTag', 'Filter Threads by Tag'),
+  cmd('thread.filterByDate', 'Show / Hide Thread Date Filter'),
+  cmd('thread.toggleTagBox', 'Show / Hide Thread Tags'),
+  cmd('thread.clearFilters', 'Clear Thread Filters'),
+  cmd('thread.sortByName', 'Sort Threads by Name'),
+  cmd('thread.sortByRecent', 'Sort Threads by Most Recent'),
+  cmd('thread.sortBySize', 'Sort Threads by Size'),
+  cmd('search.run', 'Run Search'),
+  cmd('search.clear', 'Clear Search'),
+  cmd('search.fullText', 'Search Full Text'),
+  cmd('search.tags', 'Search Tags'),
+  cmd('search.semantic', 'Search by Meaning (Semantic)'),
+  cmd('search.scopeThread', 'Search in This Thread'),
+  cmd('search.scopeArchive', 'Search in Whole Archive'),
+  cmd('view.showSearchResults', 'Show Archive Search Results'),
+  cmd('view.favorites', 'Show Favorites Only (On / Off)'),
+  cmd('view.recent', 'Show Recently Accessed Only (On / Off)'),
+  cmd('view.sortQAsByDate', 'Sort Q&As by Date'),
+  cmd('view.sortQAsByTitle', 'Sort Q&As by Title'),
   cmd('view.showAll', 'Show All Q&As', requestShowAllQAs),
   cmd('view.showUnthreaded', 'Show Unthreaded Q&As', requestShowUnthreaded),
   cmd('view.toggleThreads', 'Toggle Threads Panel', toggleThreadsPanel),
@@ -118,6 +166,16 @@ const appCommands: AppCommand[] = [
   cmd('view.zoomReset', 'Reset Content Zoom', () => uiStore.zoomReset()),
   cmd('view.darkMode', 'Toggle Dark Mode', () => uiStore.toggleDarkMode()),
   cmd('view.lens', 'Toggle LLM Lens', () => insightsPanelRef.value?.toggle()),
+  cmd('lens.brief', 'Lens: Brief'),
+  cmd('lens.priorArt', 'Lens: Prior Art'),
+  cmd('lens.steelman', 'Lens: Steelman'),
+  cmd('lens.gaps', 'Lens: Gaps'),
+  cmd('lens.concept', 'Lens: Concept'),
+  cmd('lens.run', 'Lens: Run Query'),
+  cmd('lens.history', 'Lens: Show Prompt History'),
+  cmd('lens.copy', 'Lens: Copy Result'),
+  cmd('lens.saveAsQA', 'Lens: Save Result as Q&A'),
+  cmd('lens.resetTokens', 'Lens: Reset Token Counters'),
   cmd('view.status', 'Application Status', () => { showApplicationStatus.value = true }),
   cmd('view.manageTags', 'Manage Tag Dictionary', () => { showTagManager.value = true }),
   cmd('view.generateEmbeddings', 'Generate All Embeddings', () => void generateAllEmbeddings()),
@@ -129,8 +187,10 @@ const appCommands: AppCommand[] = [
   cmd('app.shortcuts', 'Keyboard Shortcuts', openShortcutsHelp),
 ]
 
+const isLensCommand = (id: string) => id === 'view.lens' || id.startsWith('lens.')
+
 function handleMenuAction(action: string) {
-  if (action === 'view.lens' && !lensEnabled.value) return
+  if (isLensCommand(action) && !lensEnabled.value) return
   const command = appCommands.find((c) => c.id === action)
   command?.run()
 }
@@ -139,7 +199,7 @@ const filteredCommands = computed(() => {
   const query = commandQuery.value.trim().toLowerCase()
   // Exclude "Open Command Palette" — you're already in it here.
   const commands = appCommands.filter((c) =>
-    c.id !== 'app.commandPalette' && (lensEnabled.value || c.id !== 'view.lens'),
+    c.id !== 'app.commandPalette' && (lensEnabled.value || !isLensCommand(c.id)),
   )
   if (!query) return commands
   return commands.filter((command) => {
@@ -293,8 +353,12 @@ function closeOverlays() {
   } else if (showSettings.value) {
     showSettings.value = false
   } else {
-    window.dispatchEvent(new Event('llm:cancel-current-edit'))
+    requestCancelCurrentEdit()
   }
+}
+
+function requestCancelCurrentEdit() {
+  window.dispatchEvent(new Event('llm:cancel-current-edit'))
 }
 
 function requestSaveCurrentEdit() {
@@ -317,34 +381,21 @@ function requestShowUnthreaded() {
   window.dispatchEvent(new Event('llm:show-unthreaded'))
 }
 
+/** Menu clicks are not gated on selection, so say why nothing happened. */
+function hasSelectedQA(): boolean {
+  if (qaStore.selectedPairId) return true
+  toast?.add({ severity: 'info', summary: 'No Q&A selected', detail: 'Select a Q&A first.', life: 3000 })
+  return false
+}
+
 function requestEditSelectedQA() {
+  if (!hasSelectedQA()) return
   window.dispatchEvent(new Event('llm:edit-selected-qa'))
 }
 
-function requestDeleteSelectedQA() {
-  window.dispatchEvent(new Event('llm:delete-selected-qa'))
-}
-
 function requestDuplicateSelectedQA() {
+  if (!hasSelectedQA()) return
   window.dispatchEvent(new Event('llm:duplicate-selected-qa'))
-}
-
-function requestExportSelected() {
-  // QA has priority; fall back to active thread if no QA selected
-  if (qaStore.selectedPairId) {
-    window.dispatchEvent(new Event('llm:export-selected-qa'))
-  } else if (threadStore.selectedThreadId) {
-    void exportSelectedThread()
-  }
-}
-
-async function exportSelectedThread() {
-  if (!threadStore.selectedThreadId) return
-  const result = await window.api.exportThread(threadStore.selectedThreadId)
-  if (result) {
-    const filename = result.savedPath.split(/[/\\]/).pop() ?? result.savedPath
-    toast?.add({ severity: 'success', summary: 'Thread exported', detail: `Saved to ${filename}`, life: 3000 })
-  }
 }
 
 async function importFile() {
@@ -761,7 +812,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   if ((event.key === 'Delete' || event.key === 'Backspace') && !isMod && !event.altKey && !event.shiftKey) {
     if (!qaStore.selectedPairId || uiStore.isEditing) return
     event.preventDefault()
-    requestDeleteSelectedQA()
+    runPanelCommand('qa.delete')
     return
   }
 
@@ -778,9 +829,12 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   // and pairs with Ctrl/Cmd+E edit.
   if (isMod && event.shiftKey && !event.altKey && key === 'e') {
     if (uiStore.isEditing) return
-    if (qaStore.selectedPairId || threadStore.selectedThreadId) {
+    if (qaStore.selectedPairId) {
       event.preventDefault()
-      requestExportSelected()
+      runPanelCommand('io.export')
+    } else if (threadStore.selectedThreadId) {
+      event.preventDefault()
+      runPanelCommand('thread.export')
     }
     return
   }
