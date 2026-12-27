@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Copy one platform's packages from dist/ to release-upload/ and write their
+ * Copy one platform's packages from dist/ to release/ and write their
  * SHA-256 checksums next to them. Fails when an expected package is missing.
  *
  *   node scripts/create-release-checksums.mjs <mac|win|linux> <arch>
@@ -34,7 +34,7 @@ if (missing.length > 0) {
   process.exit(1)
 }
 
-const output = join(root, 'release-upload')
+const output = join(root, 'release')
 mkdirSync(output, { recursive: true })
 const lines = names.map((name) => {
   const source = join(root, 'dist', name)
