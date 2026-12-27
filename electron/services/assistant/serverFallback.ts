@@ -4,11 +4,17 @@
  * second copy of the app.
  */
 import { spawn } from 'child_process'
+import { resolve } from 'path'
 import { app } from 'electron'
 
 /** The chat server's path when this process was started to run it. */
-export const requestedChatServer = (argv: string[]): string | undefined =>
-  argv.slice(1).find((arg) => /[\\/]llm-aggregator[\\/](?:.*[\\/])?server[\\/]index\.cjs$/.test(arg))
+export const requestedChatServer = (argv: string[], cwd = process.cwd()): string | undefined =>
+  argv
+    .slice(1)
+    .find((arg) =>
+      // ChatGPT names the file relative to the plugin folder it starts it in.
+      [arg, resolve(cwd, arg)].some((file) => /[\\/]llm-aggregator[\\/](?:.*[\\/])?server[\\/]index\.cjs$/.test(file)),
+    )
 
 export function runChatServer(file: string): void {
   app.dock?.hide()
