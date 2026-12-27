@@ -13,21 +13,13 @@ on:
         description: "Existing tag, for example v2.3.0"
         required: true
         type: string
-  # Trial build when the packaging itself changes. Creates no release; the
-  # packages are kept on the workflow run for a week.
-  pull_request:
-    paths:
-      - ".github/workflows/release-desktop.yml"
-      - "electron-builder.yml"
-      - "scripts/smoke-test-package.mjs"
-      - "scripts/create-release-checksums.mjs"
 
 permissions:
   contents: read
 
 concurrency:
   group: desktop-release-${{ inputs.tag || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   prepare:
@@ -39,7 +31,6 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Tag matches package.json and is not published yet
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -114,7 +105,6 @@ jobs:
     name: Create draft release
     # Needs every platform, so a release never has only some of its files.
     needs: build
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
