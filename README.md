@@ -27,7 +27,7 @@ Built with Vue 3, TypeScript, Electron, and PrimeVue.
 15. [Runtime Configuration](#runtime-configuration)
 16. [Data Model and File Format](#data-model-and-file-format)
 17. [Optional LLM Lens](#optional-llm-lens)
-18. [Claude Desktop MCP Integration](#claude-desktop-mcp-integration)
+18. [Chat Assistant](#chat-assistant)
 19. [Project Structure](#project-structure)
 20. [Technology Stack](#technology-stack)
 21. [Generative AI Usage](#generative-ai-usage)
@@ -219,16 +219,18 @@ Parsing rules:
 ### Exporting a QA pair
 
 1. Select a QA in the list.
-2. Click **Export** in the content panel toolbar, or press `X`.
+2. Click **Export** in the content panel toolbar, choose **File → Export Selected Q&A**, or press
+   `Ctrl/Cmd+Shift+E`.
 3. A Save dialog opens. Choose a filename and location.
 4. The file is written as a portable Markdown file and a success toast is shown.
 
 ### Exporting a thread
 
-1. Hover over a thread in the Threads panel.
-2. Click the download icon (Export) button that appears next to Rename and Delete.
-3. Alternatively, select the thread and press `X` with no QA selected.
-4. A Save dialog opens. The file contains all thread QAs in order, plus thread metadata.
+1. Select the thread and choose **Thread → Export Selected Thread** from the menu bar (also in the
+   Command Palette).
+2. Alternatively, hover over the thread in the Threads panel and click the download icon, or
+   right-click the thread and choose **Export**.
+3. A Save dialog opens. The file contains all thread QAs in order, plus thread metadata.
 
 ### Importing
 
@@ -432,18 +434,30 @@ a single button:
 - **Command Palette** (`Ctrl/Cmd+K`) — a searchable list of every command. Type to filter, `Enter`
   to run. Each entry shows its keyboard shortcut, if any.
 - **Application menu bar** — the same commands, grouped into menus:
-  - **File** — New Q&A, Import from File, Import from Shared Link, Export Selected, Settings.
-  - **Q&A** — Edit / Duplicate / Delete Selected, Save Changes, Move Up / Down in Thread.
-  - **Thread** — New Thread, Rename Selected Thread, Show All Q&As, Show Unthreaded Q&As.
-  - **View** — Focus Search, Toggle Dark Mode, LLM Lens when enabled, panel visibility, content
-    zoom, and standard reload / zoom / full-screen / dev-tools.
-  - **Tools** — tag dictionary, embeddings, confidence annotation, and **Inspect & Repair Archive**.
-  - **Help** — Open Command Palette, Keyboard Shortcuts, Usage Information, About.
+  - **File** — New Thread, New Q&A, Import from File, Import from Shared Link, Export Selected Q&A,
+    Settings.
+  - **Q&A** — open; edit, duplicate, export, delete; save or cancel an edit; favorite, add tag,
+    suggest title & tags, AI metadata; move / copy / remove between threads; reorder and merge
+    within a thread; select all / clear selection.
+  - **Thread** — open, rename, suggest title, export, delete; save search results as a thread;
+    select all / clear selection; Show All / Unthreaded Q&As; filter and sort the thread list.
+  - **View** — archive search results, favorites, recently accessed, Q&A sort order; search type and
+    scope; Dark Mode; every LLM Lens action when enabled; panel visibility, content zoom, and
+    standard reload / zoom / full-screen / dev-tools.
+  - **Tools** — tag dictionary, embeddings, confidence annotation, **Inspect & Repair Archive**,
+    **Connect Chat Assistant**, and Reset Archive.
+  - **Help** — LLM Aggregator Help, Keyboard Shortcuts, Open Command Palette, Application Status,
+    About.
 
   Menu items show their keyboard shortcut as a hint in parentheses.
 
-An in-app **Usage Information** guide (overview, layout, import options, optional Lens, and the
-full shortcut list) is always available from **Help → Usage Information** in the menu bar.
+Every action on a toolbar, panel button, or right-click menu is also in the menu bar; only the
+buttons inside an open form or dialog are not. Export, Delete, Favorite, Add Tag, and Move / Copy /
+Remove from Thread act on all highlighted rows, or on the open item when nothing is highlighted.
+
+**Help → LLM Aggregator Help** opens the help window: a quick start, a guide to the window, the
+keyboard shortcuts and this manual, with search. It works offline. **Help → About LLM Aggregator**
+shows the version and what the app runs on, with a Copy button for bug reports.
 
 ## Settings and Status
 
@@ -458,7 +472,7 @@ self-hosted endpoint must be a complete base URL (for example,
 trusted. HTTPS is required for LAN endpoints. The temporary HTTP exception appears only in a
 development build and is rejected by packaged releases.
 
-Operational detail is available separately from **View → Application Status** or the Command
+Operational detail is available separately from **Help → Application Status** or the Command
 Palette. It reports archive location, tag configuration, configured provider/model, non-secret key
 provenance, model-catalog source, secure-storage availability, and active warnings.
 
@@ -497,7 +511,7 @@ high-traffic actions — the Command Palette and menu bar are the complete refer
 | Delete or Backspace | Delete selected Q&A (with confirmation) | Q&A selected |
 | Alt+Up | Move selected Q&A up in thread | Thread mode |
 | Alt+Down | Move selected Q&A down in thread | Thread mode |
-| Ctrl/Cmd+Shift+E | Export selected Q&A or thread to file | Q&A or thread selected |
+| Ctrl/Cmd+Shift+E | Export selected Q&A (or the thread, if no Q&A is selected) | Q&A or thread selected |
 | Ctrl/Cmd+O | Import from file | Global |
 | Ctrl/Cmd+Shift+O | Import from shared link | Global |
 | ? | Show keyboard shortcuts | Global |
@@ -526,7 +540,7 @@ Supported V2 release targets:
 The retained Linux packaging commands are best-effort development outputs and are outside this
 P0-B support commitment.
 
-The P0-B application runtime is Electron 43.2.0. At implementation time Electron 44 was still a
+The P0-B application runtime is Electron 43.10.1. At implementation time Electron 44 was still a
 prerelease and would also raise the macOS floor.
 
 ### Install and run
@@ -558,6 +572,7 @@ You can switch data directory from Settings inside the app.
 | npm run check:dependencies | Verify installed imported-content parsers match the lockfile and security floors |
 | npm run typecheck | Type check only |
 | npm run lint | ESLint with auto-fix |
+| npm run remove:assistant | Remove the chatbot plugins, for when the app is already gone ([details](#disconnect)) |
 | npm run test | Run Vitest once |
 | npm run test:watch | Run Vitest watch mode |
 | npm run test:e2e | Run Electron Playwright tests |
@@ -717,12 +732,35 @@ intentionally deferred to a later release.
 Run clean install/uninstall validation inside a disposable Windows VM with:
 
 ```powershell
-.\scripts\validate-msi-lifecycle.ps1 -CurrentMsi '.\dist\LLM Aggregator-<version>-win.msi'
+.\scripts\validate-msi-lifecycle.ps1 -CurrentMsi '.\dist\LLM.Aggregator-<version>-win-x64.msi'
 ```
 
 To exercise a major upgrade, also pass `-PreviousMsi` pointing to an older MSI. The script
 uses silent Windows Installer operations and writes verbose logs beneath the VM's temporary
 directory. Do not run it on a workstation where an installation must be preserved.
+
+### Releasing on GitHub
+
+The `Desktop Release` workflow builds every package on GitHub. It works like the one in
+grabpages and starts when a version tag is pushed. The tag must match the version in
+`package.json`:
+
+```bash
+git tag -a v2.3.0 -m "LLM Aggregator v2.3.0"
+git push origin v2.3.0
+```
+
+1. The Windows, macOS and Linux jobs each run `npm run check`, build with
+   `npm run electron:build:<win|mac|linux>`, and start the packaged app as a smoke test.
+2. If all three pass, the packages and one SHA-256 file per platform are attached to a **draft**
+   release. Nothing is public until you press **Publish release** on GitHub.
+
+The workflow stops if the version is already published. To run it again for an existing tag,
+use **Run workflow** on the Actions page; this refills an unpublished draft. Pull requests that
+change the packaging run a trial build without creating a release.
+
+The Windows and macOS packages are not signed with a developer certificate, so both systems may
+warn when the app is first opened.
 
 ---
 
@@ -783,7 +821,7 @@ or copies over the encrypted value; it only takes priority while the development
 active.
 
 Settings shows a compact key-source status and warnings if OS-backed encryption is unavailable
-(in which case keys cannot be saved). **View → Application Status** provides the full non-secret
+(in which case keys cannot be saved). **Help → Application Status** provides the full non-secret
 storage/backend report.
 
 #### Development environment overrides
@@ -978,15 +1016,67 @@ can still work when provider discovery is temporarily unavailable.
 
 ---
 
-## Claude Desktop MCP Integration
+## Chat Assistant
 
-To expose saved conversations to Claude Desktop via MCP:
+You can use LLM Aggregator from a chat app on the same computer: ask how the app works, search and
+read your archive, save an answer from the chat, organize threads, and operate the window.
 
-1. Use files under build/claude/claude-conversation-mcp.
-2. Configure server path and target archive directory in index.js.
-3. Use build/claude/config/claude_desktop_config.json as a config template.
+### Connect a chat app
 
-Current status: manual setup, planned future automation.
+Choose **Tools → Connect Chat Assistant** (also in the Command Palette):
+
+- **Claude Desktop**: Claude opens and asks to install the extension. Choose Install, then start a new
+  chat. If Claude does not ask, your organization may have turned extensions off.
+- **ChatGPT desktop**: installed with ChatGPT's own command line. Quit ChatGPT (Cmd+Q on a Mac), open
+  it again and start a new chat. If the app says it could not install it, open Plugins in ChatGPT's
+  sidebar, choose "Personal" and press + on LLM Aggregator.
+- **Gemini CLI**: installed with Gemini's own command. Start Gemini CLI again afterwards.
+
+Adding a chat app also turns on **Let a chat app use LLM Aggregator** in the same dialog. It is off
+until then, and you can switch it off at any time.
+
+Then just ask, for example: "What have I saved about gradient descent?", "Save this answer to my
+Optimization thread", or "How do I export a thread?"
+
+If the app is closed, a request that needs it opens it. Only one copy of the app runs at a time;
+starting it again brings the open window forward.
+
+### What the chat app can do
+
+- Read: search the archive, list and read threads and Q&As, tags, and what the window shows.
+- Add and change: create or edit a Q&A or a thread, add or remove a Q&A in a thread. Your tag rules
+  apply.
+- Operate the window: open a thread or Q&A, search, and run any menu command.
+
+Deleting, merging and resetting open the app's own confirmation, which only you can complete.
+Commands that overwrite something or use your AI provider are marked, so that the chat app can ask
+you first.
+
+### Privacy and safety
+
+- What the chat app reads from your archive goes to its provider as part of your conversation.
+- The app listens on this computer only (127.0.0.1), and only while the switch is on. Each request
+  needs a secret that is renewed at every start and stored where only your user account can read it.
+  Requests from web pages are refused.
+- The dialog lists recent requests by name. Their content is not kept.
+
+### Disconnect
+
+**Disconnect Chat Apps** in the same dialog turns the connection off and removes the ChatGPT plugin,
+the Gemini extension and the app's connection files. In Claude Desktop, remove the extension
+yourself: Settings > Desktop app > Manage next to Extensions.
+
+If the app is already gone, run `npm run remove:assistant` in the source folder instead. It does the
+same and lists what it removed. Quit the app first if it is still open.
+
+### Where things are
+
+| Path | Contents |
+| --- | --- |
+| `~/.llm-aggregator/` | Connection details, the command list and the Claude extension file |
+| `~/.codex/plugins/llm-aggregator/` | The ChatGPT plugin |
+| `~/.agents/plugins/marketplace.json` | One entry that offers the plugin in ChatGPT |
+| `chat-assistant.json` in the app's user data | Whether the switch is on |
 
 ---
 

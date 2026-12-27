@@ -1,4 +1,5 @@
 import type { ElectronAPI, AppSettings, TagDictionary, SecretsStatus } from '../electron/preload'
+import type { AssistantStatus } from '../shared/assistant/types'
 
 /** Browser-mode stand-in: no keys stored, secure storage reported as usable. */
 function mockSecretsStatus(): SecretsStatus {
@@ -15,6 +16,14 @@ function mockSecretsStatus(): SecretsStatus {
         ],
     }
 }
+
+const mockAssistantStatus = (): AssistantStatus => ({
+    enabled: false,
+    running: false,
+    port: 0,
+    error: '',
+    recent: [],
+})
 
 export const mockApi: ElectronAPI = {
     settingsLoad: async () => ({
@@ -170,6 +179,15 @@ export const mockApi: ElectronAPI = {
         backupPath: '/mock/data/purged-20260101_100000',
         warnings: [],
     }),
+    appAbout: async () => ({ version: '0.0.0', built: '', electron: '', chromium: '', node: '', v8: '', os: 'Browser' }),
+    assistantReady: async () => mockAssistantStatus(),
+    assistantStatus: async () => mockAssistantStatus(),
+    assistantSetEnabled: async (enabled) => ({ ...mockAssistantStatus(), enabled }),
+    assistantConnect: async () => ({ ok: false, message: 'Mock mode' }),
+    assistantDisconnect: async () => ({ ok: true, message: 'Mock mode' }),
+    assistantReply: async () => {},
+    onAssistantRequest: () => () => {},
+    onAssistantStatus: () => () => {},
     openExternal: async () => ({ ok: true }),
     onMenuAction: () => () => {},
 

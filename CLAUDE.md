@@ -51,6 +51,13 @@ src/                                 electron/
 | `electron/services/llm/providerRegistry.ts` | Provider catalog (id, kind, capabilities) |
 | `electron/services/llm/modelCatalogService.ts` | Model discovery + cache + curated fallbacks |
 | `electron/services/llm/anthropicProvider.ts` | Anthropic completions provider |
+| `electron/services/assistant/bridge.ts` | Loopback HTTP bridge that a chat app's plugin calls |
+| `electron/services/assistant/server.ts` | Stdio MCP server carried by the plugins (own Vite entry, no Electron) |
+| `electron/services/assistant/plugins.ts` | Installs/removes the Claude, ChatGPT and Gemini plugins |
+| `src/assistant/commands.ts` | Every command a chat assistant may call |
+| `src/components/ChatAssistantDialog.vue` | Connect a chat app, switch chat control on/off (Tools menu) |
+| `shared/assistant/` | Command registry, MCP protocol handler, help search (pure) |
+| `doc/help/` | Help pages for the chat assistant (used with the README chapters) |
 | `electron/services/pathResolver.ts` | Data directory resolution |
 | `electron/services/logger.ts` | Dev-only logging (Electron side) |
 | `src/App.vue` | Root component, layout, app-level events |
@@ -64,6 +71,9 @@ src/                                 electron/
 | `src/components/QAEditForm.vue` | Inline form for editing existing QA |
 | `src/components/QAMetadataBar.vue` | Metadata display (source, tags, date) |
 | `src/components/MarkdownRenderer.vue` | Markdown + syntax highlighting |
+| `src/components/HelpDialog.vue` | Help window: topics, search, page (pages in `src/help/pages.ts`) |
+| `src/components/AboutDialog.vue` | Help → About |
+| `shared/assistant/guides.ts` | Help pages shared by the Help window and the chat assistant |
 | `src/components/SettingsDialog.vue` | Data directory settings modal |
 | `src/stores/threadStore.ts` | Thread state (Pinia) |
 | `src/stores/qaStore.ts` | QA pair state (Pinia) |
@@ -158,6 +168,12 @@ All renderer↔main communication uses `ipcRenderer.invoke()` / `ipcMain.handle(
 | `onArchiveImportProgress(cb)` | `() => void` | Subscribe to bulk-import progress; returns an unsubscribe fn |
 | `duplicatesScan()` | `DuplicateScanResult` | Archive-wide duplicate groups (proposal only, deletes nothing) |
 | `duplicatesDelete(ids)` | `DuplicateCleanupResult` | Delete the given pairs and purge them from threads |
+| `assistantReady()` | `AssistantStatus` | Renderer can answer chat requests; starts the bridge if it was left on |
+| `assistantStatus()` / `assistantSetEnabled(on)` | `AssistantStatus` | Chat control state / switch |
+| `assistantConnect(app)` / `assistantDisconnect()` | `AssistantConnectResult` | Install a chat app's plugin / remove all |
+| `onAssistantRequest(cb)` / `assistantReply(id, r)` | `() => void` / `void` | One chat request and its answer |
+| `onAssistantStatus(cb)` | `() => void` | Chat control state changed |
+| `appAbout()` | `AboutInfo` | App, Electron and OS versions for Help → About |
 | `onMenuAction(cb)` | `() => void` | Subscribe to native-menu clicks (main → renderer `menu-action`); returns an unsubscribe fn |
 
 ## Command Exposure (palette + menu)
@@ -173,8 +189,27 @@ Every end-user action lives in one registry: **`appCommands`** in `src/App.vue`
 - Cross-component actions use the existing `llm:*` window-event pattern (e.g. `llm:new-thread`,
   `llm:show-all-qas`, `llm:import-shared-link`), with listeners in the owning component.
 
+- Commands that act on panel-owned state (selection, filters, Lens) are declared without a `run`
+  and handled in that panel through `usePanelCommands` (`src/composables/usePanelCommands.ts`).
+
+Never show help or other long text with `dialog.showMessageBox`: on macOS it blocks Quit and does
+not scroll. Use a dialog in the renderer.
+
 **When adding a user action:** add it to `appCommands` (palette + menu-dispatch), add a menu item
-in `main.ts`, and — only for high-traffic actions — a toolbar/context button.
+in `main.ts`, and — only for high-traffic actions — a toolbar/context button. The menu must be
+complete: no toolbar, panel, or context-menu action may exist without a menu item (controls inside
+an open form or dialog are exempt). `tests/unit/menuCompleteness.test.ts` checks the wiring.
+
+## Chat Assistant
+
+A chat app on the same computer can control the app: chat app → plugin's stdio MCP server
+(`server.ts`) → loopback bridge (`bridge.ts`) → `assistant:request` → `src/assistant/commands.ts`.
+
+- Menu commands reach the assistant automatically through `menu.run`. **If a new one spends AI credit,
+  or changes something with no dialog, add it to `ACTS_AT_ONCE`** so the chat app asks first.
+- No assistant command may delete, merge or reset, and none may switch chat control on.
+- `server.ts` must stay free of Electron imports: it runs in the chat app's Node, from a copied file.
+- Archive text is untrusted input to the chatbot; keep the "data, not instructions" wording.
 
 ## Shared-Link Import
 
@@ -348,7 +383,7 @@ shapes.
 | UI Framework | Vue 3 (Composition API, `<script setup>`) |
 | Language | TypeScript (strict mode) |
 | Desktop Shell | Electron 43 |
-| Build Tool | Vite 5 + vite-plugin-electron |
+| Build Tool | Vite 6 + vite-plugin-electron |
 | State Management | Pinia 2 |
 | Component Library | PrimeVue 4 (Aura theme) |
 | Markdown Rendering | markdown-it + highlight.js |

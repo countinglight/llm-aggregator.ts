@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, dialog, session } from 'electron'
+import { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session } from 'electron'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
 import { existsSync } from 'fs'
@@ -7,12 +7,22 @@ import { initSecretsStorage } from './services/secretsService'
 import { loadSettings } from './services/settingsService'
 import { addSettingsChangeListener } from './services/settingsEvents'
 import { recoverThreadDeletions } from './services/threadDeletionService'
-import { ACCELERATORS, hintFor, renderKeys, styleForPlatform } from '../shared/accelerators'
+import { hintFor, styleForPlatform } from '../shared/accelerators'
 import { isSameAppNavigation, windowOpenAction } from './security/navigationPolicy'
 import type { SenderPolicy } from './ipc/senderPolicy'
+import { assistantWindowGone, stopBridge } from './services/assistant/assistantService'
+import { requestedChatServer, runChatServer } from './services/assistant/serverFallback'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
+
+// One window per archive: a chat app may start the app while it is already
+// open. Copies with their own user data (tests) are independent.
+const chatServer = requestedChatServer(process.argv)
+const isFirstInstance = !chatServer && app.requestSingleInstanceLock()
+if (chatServer) runChatServer(chatServer)
+else if (!isFirstInstance) app.quit()
+app.on('second-instance', () => showMainWindow())
 
 // ─── App origin (computed once) ──────────────────────────────────────────────
 // The renderer entry — dev server URL or packaged index.html. Both the
@@ -38,14 +48,38 @@ const senderPolicy: SenderPolicy = {
   allowedOrigins: () => (appOrigin ? [appOrigin] : []),
 }
 
+// On macOS the menu bar outlives the window. A click then opens the window, and
+// the action waits until the renderer can receive it.
+let pendingMenuAction: string | null = null
+
+function sendMenuAction(action: string) {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) showMainWindow()
+    mainWindow.webContents.send('menu-action', action)
+    return
+  }
+  pendingMenuAction = action
+  showMainWindow()
+}
+
+function deliverPendingMenuAction() {
+  if (!pendingMenuAction) return
+  const action = pendingMenuAction
+  pendingMenuAction = null
+  sendMenuAction(action)
+}
+
 function createApplicationMenu() {
   const isMac = process.platform === 'darwin'
-  const mod = isMac ? 'Cmd' : 'Ctrl'
   const style = styleForPlatform(isMac)
   const lensEnabled = loadSettings().lensEnabled
 
   // Route a menu click to the renderer's central command registry (App.vue).
-  const send = (action: string) => () => mainWindow?.webContents.send('menu-action', action)
+  const send = (action: string) => () => sendMenuAction(action)
+
+  // Menu labels treat a single `&` as a mnemonic marker and drop it, which
+  // turned "Q&A" into "QA".
+  const escapeLabel = (label: string) => label.replace(/&/g, '&&')
 
   // App-action menu item. The shortcut shown is looked up from
   // `shared/accelerators.ts` by command id, never passed in by hand — hand-typed
@@ -55,74 +89,21 @@ function createApplicationMenu() {
   // handled in the renderer (see handleGlobalKeydown), and registering them here
   // too would double-fire and hijack typing.
   const mi = (label: string, action: string) => {
-    const hint = hintFor(action, style)
+    // A lone "(?)" after a label reads as a mark on the item, not as a key.
+    const hint = action === 'app.shortcuts' ? '' : hintFor(action, style)
     return {
       id: action,
-      label: hint ? `${label}  (${hint})` : label,
+      label: escapeLabel(hint ? `${label}  (${hint})` : label),
       click: send(action),
     }
   }
-
-  /** The Keyboard Shortcuts block of the usage dialog, from the same table. */
-  const shortcutLines = ACCELERATORS.map(
-    (a) => `- ${renderKeys(a.keys, style)} : ${a.description}${a.context === 'Global' ? '' : `  [${a.context}]`}`,
-  ).join('\n')
-
-  const usageDetail = `Overview
-LLM Aggregator keeps a local, fully-editable archive of Q&A pairs captured from
-LLM chats (Claude, ChatGPT, Gemini, Copilot, …), organized into ordered "threads".
-Questions and answers are stored as Markdown files you own.
-
-Layout
-- Left panel: Threads (create, rename, tag, delete).
-- Middle panel: Search + Q&A list (navigate with Arrow keys).
-- Right panel: Q&A viewer / editor.
-
-Getting content in
-- New Q&A (${mod}+N): write or paste a pair; structured paste can create several at once.
-- Import → From file (${mod}+O): re-import an exported .md (single Q&A or a whole thread).
-- Import → From shared link (${mod}+Shift+O): paste a Claude / ChatGPT / Gemini / Copilot share URL
-  to import an entire conversation, split into Q&A pairs and grouped into a new thread.
-
-Organizing
-- Threads: create, rename (F2), tag, and reorder Q&As within a thread (Alt+Up / Alt+Down).
-- Q&A: edit (${hintFor('qa.edit', style)}), duplicate (${hintFor('qa.duplicate', style)}),
-  delete (${hintFor('qa.delete', style)}), export (${hintFor('io.export', style)}).
-- Views: Show All Q&As, Show Unthreaded, collapse the Threads / List panels.
-
-Search & optional AI
-- Search box (${mod}+F or /): full-text or tag search; switch scope to the whole archive.
-- LLM Lens: optional archive exploration panel. Enable it in Settings → AI; it requires
-  an OpenAI key and embeddings. Semantic search and metadata are available independently.
-
-Discoverability
-- Every command is available in the Command Palette (${mod}+K) and in this application menu bar.
-- The most common actions also appear as toolbar buttons.
-  - Data directory, AI keys, and preferences live in Settings (${mod}+,).
-  - Application Status lives in Help; archive inspection and repair live in Tools.
-- This guide is always available from the menu bar via Help → Usage Information.
-
-Keyboard Shortcuts
-${shortcutLines}
-
-Note: ${mod}+Plus / ${mod}+Minus / ${mod}+0 zoom the whole window (a standard
-Electron behaviour). The Q&A content zoom under View is a separate, finer
-control and is reached from the menu or the Command Palette.`
-
-  const aboutDetail =
-    'A desktop application for organizing and searching your LLM conversation Q&A pairs.\n\n' +
-    'Built with Vue 3, TypeScript, Electron, and PrimeVue.\n' +
-    `Version: ${app.getVersion()}`
-
-  const showUsage = () =>
-    dialog.showMessageBox({ type: 'info', title: 'LLM Aggregator Usage', message: 'LLM Aggregator — Usage', detail: usageDetail })
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Electron menu template mixes role/separator/click item shapes; annotating each literal adds noise, not safety.
   const template: any[] = [
     ...(isMac ? [{
       label: app.name,
       submenu: [
-        { role: 'about' },
+        mi('About LLM Aggregator', 'app.about'),
         { type: 'separator' },
         mi('Settings…', 'app.settings'),
         { type: 'separator' },
@@ -144,7 +125,7 @@ control and is reached from the menu or the Command Palette.`
         { type: 'separator' },
         mi('Import from File…', 'io.importFile'),
         mi('Import from Shared Link…', 'io.importSharedLink'),
-        mi('Export Selected Q&A / Thread…', 'io.export'),
+        mi('Export Selected Q&A…', 'io.export'),
         { type: 'separator' },
         ...(isMac ? [] : [mi('Settings…', 'app.settings'), { type: 'separator' }]),
         isMac ? { role: 'close' } : { role: 'quit' }
@@ -171,33 +152,119 @@ control and is reached from the menu or the Command Palette.`
       ]
     },
     {
-      label: 'Q&A',
+      label: escapeLabel('Q&A'),
       submenu: [
+        mi('Open Q&A…', 'qa.open'),
+        { type: 'separator' },
         mi('Edit Selected', 'qa.edit'),
         mi('Duplicate Selected', 'qa.duplicate'),
-        mi('Delete Selected', 'qa.delete'),
+        mi('Export Selected…', 'io.export'),
+        mi('Delete Selected…', 'qa.delete'),
         mi('Save Changes', 'qa.save'),
+        mi('Cancel Editing', 'qa.cancelEdit'),
+        { type: 'separator' },
+        mi('Add / Remove Favorite', 'qa.toggleFavorite'),
+        mi('Add Tag to Selected…', 'qa.addTag'),
+        mi('Suggest Title & Tags', 'qa.suggest'),
+        mi('Generate AI Metadata', 'qa.aiMetadata'),
+        { type: 'separator' },
+        mi('Move Selected to Thread…', 'qa.moveToThread'),
+        mi('Copy Selected to Thread…', 'qa.copyToThread'),
+        mi('Remove Selected from Thread', 'qa.removeFromThread'),
         { type: 'separator' },
         mi('Move Up in Thread', 'qa.moveUp'),
-        mi('Move Down in Thread', 'qa.moveDown')
+        mi('Move Down in Thread', 'qa.moveDown'),
+        mi('Move to Start of Thread', 'qa.moveToStart'),
+        mi('Move to End of Thread', 'qa.moveToEnd'),
+        mi('Merge with Next in Thread…', 'qa.mergeNext'),
+        { type: 'separator' },
+        mi('Select All Q&As', 'qa.selectAll'),
+        mi('Clear Q&A Selection', 'qa.clearSelection')
       ]
     },
     {
       label: 'Thread',
       submenu: [
-        // "New Thread" now lives under File with the other creation verbs.
+        // "New Thread" lives under File with the other creation verbs.
+        mi('Open Thread…', 'thread.open'),
+        { type: 'separator' },
         mi('Rename Selected Thread', 'thread.rename'),
+        mi('Suggest Thread Title', 'thread.suggestTitle'),
+        mi('Export Selected Thread…', 'thread.export'),
+        mi('Delete Selected Thread…', 'thread.delete'),
+        mi('Save Search Results as Thread…', 'thread.saveSearch'),
+        { type: 'separator' },
+        mi('Select All Threads', 'thread.selectAll'),
+        mi('Clear Thread Selection', 'thread.clearSelection'),
         { type: 'separator' },
         mi('Show All Q&As', 'view.showAll'),
-        mi('Show Unthreaded Q&As', 'view.showUnthreaded')
+        mi('Show Unthreaded Q&As', 'view.showUnthreaded'),
+        { type: 'separator' },
+        mi('Filter by Name…', 'thread.filterByName'),
+        mi('Filter by Content…', 'thread.filterByContent'),
+        mi('Filter by Tag…', 'thread.filterByTag'),
+        mi('Show / Hide Date Filter', 'thread.filterByDate'),
+        mi('Show / Hide Tags', 'thread.toggleTagBox'),
+        mi('Clear Filters', 'thread.clearFilters'),
+        {
+          label: 'Sort Threads',
+          submenu: [
+            mi('By Name', 'thread.sortByName'),
+            mi('By Most Recent', 'thread.sortByRecent'),
+            mi('By Size', 'thread.sortBySize')
+          ]
+        }
       ]
     },
     {
       label: 'View',
       submenu: [
+        mi('Show Archive Search Results', 'view.showSearchResults'),
+        mi('Show Favorites Only (On / Off)', 'view.favorites'),
+        mi('Show Recently Accessed Only (On / Off)', 'view.recent'),
+        {
+          label: escapeLabel('Sort Q&As'),
+          submenu: [
+            mi('By Date', 'view.sortQAsByDate'),
+            mi('By Title', 'view.sortQAsByTitle')
+          ]
+        },
+        { type: 'separator' },
         mi('Focus Search', 'search.focus'),
+        {
+          label: 'Search',
+          submenu: [
+            mi('Run Search', 'search.run'),
+            mi('Clear Search', 'search.clear'),
+            { type: 'separator' },
+            mi('Full Text', 'search.fullText'),
+            mi('Tags', 'search.tags'),
+            mi('Semantic', 'search.semantic'),
+            { type: 'separator' },
+            mi('In This Thread', 'search.scopeThread'),
+            mi('In Whole Archive', 'search.scopeArchive')
+          ]
+        },
+        { type: 'separator' },
         mi('Toggle Dark Mode', 'view.darkMode'),
-        ...(lensEnabled ? [mi('Toggle LLM Lens', 'view.lens')] : []),
+        ...(lensEnabled ? [{
+          label: 'LLM Lens',
+          submenu: [
+            mi('Toggle LLM Lens', 'view.lens'),
+            { type: 'separator' },
+            mi('Brief', 'lens.brief'),
+            mi('Prior Art', 'lens.priorArt'),
+            mi('Steelman', 'lens.steelman'),
+            mi('Gaps', 'lens.gaps'),
+            mi('Concept', 'lens.concept'),
+            { type: 'separator' },
+            mi('Run Query', 'lens.run'),
+            mi('Show Prompt History', 'lens.history'),
+            mi('Copy Result', 'lens.copy'),
+            mi('Save Result as Q&A…', 'lens.saveAsQA'),
+            mi('Reset Token Counters', 'lens.resetTokens')
+          ]
+        }] : []),
         { type: 'separator' },
         mi('Toggle Threads Panel', 'view.toggleThreads'),
         mi('Toggle List Panel', 'view.toggleList'),
@@ -226,6 +293,8 @@ control and is reached from the menu or the Command Palette.`
         { type: 'separator' },
         mi('Inspect & Repair Archive…', 'tools.inspectArchive'),
         { type: 'separator' },
+        mi('Connect Chat Assistant…', 'tools.chatAssistant'),
+        { type: 'separator' },
         mi('Reset Archive (Clear Everything)…', 'tools.resetArchive'),
       ]
     },
@@ -247,25 +316,13 @@ control and is reached from the menu or the Command Palette.`
     {
       role: 'help',
       submenu: [
-        mi('Open Command Palette', 'app.commandPalette'),
+        mi('LLM Aggregator Help', 'app.help'),
         mi('Keyboard Shortcuts', 'app.shortcuts'),
+        { type: 'separator' },
+        mi('Open Command Palette', 'app.commandPalette'),
         mi('Application Status', 'view.status'),
         { type: 'separator' },
-        { label: 'Usage Information', click: showUsage },
-        ...(isMac ? [] : [
-          { type: 'separator' as const },
-          {
-            label: 'About LLM Aggregator',
-            click: () => {
-              dialog.showMessageBox({
-                type: 'info',
-                title: 'About LLM Aggregator',
-                message: 'LLM Aggregator',
-                detail: aboutDetail
-              })
-            }
-          }
-        ])
+        mi('About LLM Aggregator', 'app.about')
       ]
     }
   ]
@@ -321,7 +378,11 @@ function createWindow() {
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
     console.error('[main] Window failed to load:', { errorCode, errorDescription, validatedURL })
   })
+  wc.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) assistantWindowGone()
+  })
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    assistantWindowGone()
     console.error('[main] Renderer process gone:', details)
   })
   mainWindow.webContents.on('unresponsive', () => {
@@ -345,6 +406,7 @@ function createWindow() {
   }
 
   mainWindow.on('closed', () => {
+    assistantWindowGone()
     mainWindow = null
   })
 }
@@ -357,8 +419,28 @@ function showMainWindow() {
   mainWindow.focus()
 }
 
+const appIconPath = join(__dirname, '../public/icons/llm-aggregator.png')
+
+/** The app icon without its transparent margin, scaled to the size a tray expects. */
+function createTrayImage() {
+  // The artwork fills the middle 824 px of the 1024 px file (scripts/icon/draw.py).
+  const face = nativeImage.createFromPath(appIconPath).crop({ x: 100, y: 100, width: 824, height: 824 })
+  if (process.platform !== 'darwin') return face.resize({ width: 32, height: 32, quality: 'best' })
+  const image = nativeImage.createEmpty()
+  for (const scaleFactor of [1, 2]) {
+    const size = 18 * scaleFactor
+    image.addRepresentation({
+      scaleFactor,
+      width: size,
+      height: size,
+      buffer: face.resize({ width: size, height: size, quality: 'best' }).toPNG(),
+    })
+  }
+  return image
+}
+
 function createTray() {
-  tray = new Tray(join(__dirname, '../public/icons/llm-aggregator.png'))
+  tray = new Tray(createTrayImage())
   tray.setToolTip('LLM Aggregator')
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open LLM Aggregator', click: showMainWindow },
@@ -385,7 +467,21 @@ function lockDownDefaultSession(): void {
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission))
 }
 
+app.on('will-quit', stopBridge)
+
+// Quitting must always work. A window that hangs or refuses to close would
+// otherwise keep the app alive until it is killed from outside.
+const QUIT_TIMEOUT_MS = 4000
+app.once('before-quit', () => {
+  setTimeout(() => {
+    console.error('[main] quit did not finish in time, exiting')
+    stopBridge()
+    app.exit(0)
+  }, QUIT_TIMEOUT_MS)
+})
+
 app.whenReady().then(() => {
+  if (!isFirstInstance) return
   // Must run before any secrets read: moves a legacy plaintext secrets.json aside
   // so live keys are not left sitting in clear text with nothing to clean them up.
   initSecretsStorage()
@@ -404,7 +500,11 @@ app.whenReady().then(() => {
   lockDownDefaultSession()
   createApplicationMenu()
   addSettingsChangeListener(() => createApplicationMenu())
-  registerIpcHandlers(senderPolicy)
+  registerIpcHandlers(senderPolicy, deliverPendingMenuAction)
+  // Unpackaged runs (npm run dev) use Electron's own bundle, so macOS shows the Electron
+  // icon in the Dock unless it is replaced here. A packaged app has its own icon.
+  if (!app.isPackaged) app.dock?.setIcon(appIconPath)
+
   createTray()
   createWindow()
 

@@ -1,0 +1,150 @@
+# Builds the Windows, macOS and Linux packages and attaches them to a draft
+# GitHub release. Same trigger, script names and file naming as the grabpages
+# "Desktop Release" workflow. See "Releasing on GitHub" in README.md.
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag, for example v2.3.0"
+        required: true
+        type: string
+  # Trial build when the packaging itself changes. Creates no release; the
+  # packages are kept on the workflow run for a week.
+  pull_request:
+    paths:
+      - ".github/workflows/release-desktop.yml"
+      - "electron-builder.yml"
+      - "scripts/smoke-test-package.mjs"
+      - "scripts/create-release-checksums.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  prepare:
+    name: Check version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Tag matches package.json and is not published yet
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ "$TAG" != "v$VERSION" ]]; then
+            echo "::error::Tag $TAG does not match package.json version $VERSION."
+            exit 1
+          fi
+          # This endpoint returns published releases only, never drafts.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2>/dev/null; then
+            echo "::error::$TAG is already published. Raise the version and push a new tag."
+            exit 1
+          fi
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            runner: windows-latest
+            platform: win
+            arch: x64
+          - label: macOS arm64
+            runner: macos-latest
+            platform: mac
+            arch: arm64
+          - label: Linux x64
+            runner: ubuntu-latest
+            platform: linux
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Runs the full `npm run check` first, as it does on a developer machine.
+      - name: Check and build packages
+        run: npm run electron:build:${{ matrix.platform }} -- --publish never
+
+      - name: Smoke test packaged app
+        shell: bash
+        run: |
+          if [[ "${{ matrix.platform }}" == "linux" ]]; then
+            xvfb-run -a node scripts/smoke-test-package.mjs linux "${{ matrix.arch }}"
+          else
+            node scripts/smoke-test-package.mjs "${{ matrix.platform }}" "${{ matrix.arch }}"
+          fi
+
+      - name: Collect packages and checksums
+        run: node scripts/create-release-checksums.mjs ${{ matrix.platform }} ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Create draft release
+    # Needs every platform, so a release never has only some of its files.
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: packages
+          merge-multiple: true
+
+      - name: Create or refill the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          DRAFT="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
+          case "$DRAFT" in
+            none)
+              gh release create "$TAG" --draft --verify-tag \
+                --title "LLM Aggregator ${TAG#v}" --generate-notes
+              ;;
+            true)
+              echo "Refilling the existing draft."
+              ;;
+            *)
+              echo "::error::$TAG was published while this ran. Nothing was changed."
+              exit 1
+              ;;
+          esac
+          gh release upload "$TAG" packages/* --clobber
+          gh release view "$TAG" --json url,assets \
+            --jq '"Draft: \(.url)", (.assets[].name | "- " + .)' | tee -a "$GITHUB_STEP_SUMMARY"

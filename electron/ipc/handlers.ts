@@ -59,6 +59,15 @@ import {
   syncFromArchive,
   invalidateCache as invalidateTagCache,
 } from '../services/tagDictionaryService'
+import {
+  assistantReply,
+  assistantStatus,
+  assistantWindowReady,
+  connectChatApp,
+  disconnectChatApps,
+  setAssistantEnabled,
+} from '../services/assistant/assistantService'
+import { aboutApp } from '../services/aboutService'
 import { CH, EVENT_CH } from '../../shared/contracts'
 import { createRegistrar } from './registerValidatedHandler'
 import type { SenderPolicy } from './senderPolicy'
@@ -66,9 +75,10 @@ import type { SenderPolicy } from './senderPolicy'
 /**
  * Register every privileged channel through the validated registrar. `policy`
  * supplies the trusted main-window webContents and allowed origins so a call
- * from any other frame is rejected before it reaches a service.
+ * from any other frame is rejected before it reaches a service. `onWindowReady`
+ * runs once the window listens for menu clicks and chat requests.
  */
-export function registerIpcHandlers(policy: SenderPolicy): void {
+export function registerIpcHandlers(policy: SenderPolicy, onWindowReady: () => void): void {
   const r = createRegistrar(policy)
 
   // ─── Shell ─────────────────────────────────────────────────
@@ -80,6 +90,25 @@ export function registerIpcHandlers(policy: SenderPolicy): void {
       return { ok: true }
     }
     return { ok: false }
+  })
+
+  r.handle(CH.appAbout, () => aboutApp())
+
+  // ─── Chat assistant ────────────────────────────────────────
+  r.handle(CH.assistantReady, ({ sender }) => {
+    onWindowReady()
+    return assistantWindowReady({
+      sendRequest: (request) => sender.send(EVENT_CH.assistantRequest, request),
+      sendStatus: (status) => sender.send(EVENT_CH.assistantStatusChanged, status),
+    })
+  })
+  r.handle(CH.assistantStatus, () => assistantStatus())
+  r.handle(CH.assistantSetEnabled, (_event, enabled) => setAssistantEnabled(enabled))
+  r.handle(CH.assistantConnect, (_event, chatApp) => connectChatApp(chatApp))
+  r.handle(CH.assistantDisconnect, () => disconnectChatApps())
+  r.handle(CH.assistantReply, (_event, id, result) => {
+    // `data` is optional to zod because it is `unknown`; the bridge needs the key.
+    assistantReply(id, result.ok ? { ok: true, data: result.data } : result)
   })
 
   // ─── Settings ──────────────────────────────────────────────
