@@ -66,13 +66,15 @@ export const test = base.extend<{
         // test fails with Playwright's opaque "Process failed to launch!".
         delete env.ELECTRON_RUN_AS_NODE;
 
-        // Launch Electron application using the resolved executable path and absolute path to main.js
+        // scripts/smoke-test-package.mjs points this at a packaged app, which
+        // carries its own main.js; otherwise run the development build.
+        const packagedExecutable = process.env.LLM_AGGREGATOR_E2E_EXECUTABLE;
         const electronApp = await electron.launch({
-            executablePath: require('electron'),
+            executablePath: packagedExecutable ?? require('electron'),
             args: [
                 '--no-sandbox',
                 `--user-data-dir=${userDataDir}`,
-                path.join(__dirname, '../../dist-electron/main.js'),
+                ...(packagedExecutable ? [] : [path.join(__dirname, '../../dist-electron/main.js')]),
             ],
             cwd: dataDir,
             env,
