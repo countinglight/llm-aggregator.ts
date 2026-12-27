@@ -17,6 +17,7 @@ import {
   connectChatgpt,
   connectGemini,
   disconnectAll,
+  removeWithoutApp,
   runCli,
   writeClaudeExtension,
   type PluginContext,
@@ -226,7 +227,7 @@ describe('plugins', () => {
       env: { ELECTRON_RUN_AS_NODE: '1' },
     })
     expect(existsSync(join(paths.plugin, 'server/index.cjs'))).toBe(true)
-    expect(await disconnectAll(home)).toEqual([])
+    expect((await disconnectAll(home)).manual).toEqual([])
     expect(readJson(paths.marketplace)).toEqual(theirs)
     expect(existsSync(paths.plugin)).toBe(false)
   })
@@ -267,6 +268,25 @@ describe('plugins', () => {
     expect(existsSync(join(dir, 'server/index.cjs'))).toBe(true)
     await disconnectAll(home)
     expect(left()).toEqual([])
+  })
+
+  it('npm run remove:assistant removes everything, and chat control stays off', async () => {
+    const choiceFile = join(home, 'userData', 'chat-assistant.json')
+    const info = { command: process.execPath, args: [], enabled: true, choiceFile }
+    mkdirSync(join(home, '.codex'))
+    write(choiceFile, '{"enabled":true}')
+    connectChatgpt(context)
+    writeClaudeExtension(context)
+
+    writeAppInfo(home, { ...info, pid: process.pid })
+    await expect(removeWithoutApp(home)).rejects.toThrow('is open')
+    expect(existsSync(chatgptPaths(home).plugin)).toBe(true)
+
+    writeAppInfo(home, { ...info, pid: DEAD_PID })
+    expect((await removeWithoutApp(home)).removed).toHaveLength(5)
+    expect(existsSync(choiceFile)).toBe(false)
+    expect(left().sort()).toEqual(['.codex', 'userData'])
+    expect(await removeWithoutApp(home)).toEqual({ removed: [], manual: [] })
   })
 
   it('disconnect leaves files it did not write', async () => {

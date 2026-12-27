@@ -570,6 +570,7 @@ You can switch data directory from Settings inside the app.
 | npm run check:dependencies | Verify installed imported-content parsers match the lockfile and security floors |
 | npm run typecheck | Type check only |
 | npm run lint | ESLint with auto-fix |
+| npm run remove:assistant | Remove the chatbot plugins, for when the app is already gone ([details](#disconnect)) |
 | npm run test | Run Vitest once |
 | npm run test:watch | Run Vitest watch mode |
 | npm run test:e2e | Run Electron Playwright tests |
@@ -1039,6 +1040,9 @@ you first.
 **Disconnect Chat Apps** in the same dialog turns the connection off and removes the ChatGPT plugin,
 the Gemini extension and the app's connection files. Claude Desktop, and a plugin already installed
 in ChatGPT, are removed in the chat app: Claude > Settings > Extensions, or ChatGPT > Plugins.
+
+If the app is already gone, run `npm run remove:assistant` in the source folder instead. It does the
+same and lists what it removed. Quit the app first if it is still open.
 
 ### Where things are
 

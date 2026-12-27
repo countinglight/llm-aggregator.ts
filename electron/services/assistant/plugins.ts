@@ -16,9 +16,10 @@
  */
 import { execFile } from 'child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import { dirname, join } from 'path'
+import { basename, dirname, join } from 'path'
 import { strToU8, zipSync } from 'fflate'
-import { APP_NAME, assistantDir, PLUGIN_NAME, removeEmptyDirs, replaceSharedFile } from './files'
+import { APP_NAME, assistantDir, CHOICE_FILENAME, PLUGIN_NAME, removeEmptyDirs, replaceSharedFile } from './files'
+import { appState, readAppInfo } from './launchState'
 
 const DESCRIPTION =
   'Search, read and organize your LLM Aggregator archive of saved Q&A pairs, control the app, and ask how it works.'
@@ -237,27 +238,59 @@ export async function connectGemini({ home, version, serverFile, cli = runCli }:
 
 // ─── Disconnect ──────────────────────────────────────────────────────────────
 
-/** Removes what can be removed from here. Returns what the person still has to do. */
-export async function disconnectAll(home: string, cli: CliRunner = runCli): Promise<string[]> {
+export interface Removal {
+  /** What was found and removed. */
+  removed: string[]
+  /** What the person still has to do. */
+  manual: string[]
+}
+
+/** Removes what can be removed from here. */
+export async function disconnectAll(home: string, cli: CliRunner = runCli): Promise<Removal> {
+  const removed: string[] = []
   const manual: string[] = []
   const paths = chatgptPaths(home)
   try {
-    removeFromMarketplace(paths.marketplace)
+    if (removeFromMarketplace(paths.marketplace)) removed.push(`the entry in ${paths.marketplace}`)
   } catch {
     manual.push(`remove the ${PLUGIN_NAME} entry from ${paths.marketplace}`)
   }
   if (existsSync(paths.plugin)) {
     rmSync(paths.plugin, { recursive: true, force: true })
     removeEmptyDirs(dirname(paths.plugin))
+    removed.push(paths.plugin)
   }
   if (existsSync(join(home, '.gemini', 'extensions', PLUGIN_NAME))) {
     const args = ['extensions', 'uninstall', PLUGIN_NAME]
-    await cli('gemini', args).catch(() => manual.push(`run: gemini ${args.join(' ')}`))
+    try {
+      await cli('gemini', args)
+      removed.push('the Gemini CLI extension')
+    } catch {
+      manual.push(`run: gemini ${args.join(' ')}`)
+    }
   }
   // Only what the app wrote; the folder goes when nothing else is in it.
   for (const name of ['gemini', `${PLUGIN_NAME}.mcpb`, 'assistant.json', 'commands.json', 'app.json']) {
-    rmSync(join(assistantDir(home), name), { recursive: true, force: true })
+    const path = join(assistantDir(home), name)
+    if (!existsSync(path)) continue
+    rmSync(path, { recursive: true, force: true })
+    removed.push(path)
   }
   removeEmptyDirs(assistantDir(home))
-  return manual
+  return { removed, manual }
+}
+
+/** `npm run remove:assistant`: the same without the app, which may be gone already. */
+export async function removeWithoutApp(home: string, cli?: CliRunner): Promise<Removal> {
+  if (appState(home) === 'running') {
+    throw new Error(`${APP_NAME} is open. Quit it first, or use Tools > Connect Chat Assistant > Disconnect Chat Apps.`)
+  }
+  // Otherwise the app would turn chat control on again at its next start.
+  const choice = readAppInfo(home)?.choiceFile
+  const { removed, manual } = await disconnectAll(home, cli)
+  if (choice && basename(choice) === CHOICE_FILENAME && existsSync(choice)) {
+    rmSync(choice)
+    removed.push(choice)
+  }
+  return { removed, manual }
 }

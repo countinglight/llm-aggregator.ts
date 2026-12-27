@@ -15,6 +15,8 @@ import { dirname, join } from 'path'
 /** The plugin's id in every chat app, and the MCP server name. */
 export const PLUGIN_NAME = 'llm-aggregator'
 export const APP_NAME = 'LLM Aggregator'
+/** In the app's user data: whether the person turned chat control on. */
+export const CHOICE_FILENAME = 'chat-assistant.json'
 
 /** The person's home folder. Tests point it elsewhere so they never touch the real one. */
 export const assistantHome = (): string => process.env.LLM_AGGREGATOR_ASSISTANT_HOME || homedir()

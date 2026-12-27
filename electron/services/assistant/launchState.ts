@@ -18,6 +18,8 @@ export interface AppInfo {
   pid: number
   /** Chat control was on when this was written. */
   enabled: boolean
+  /** Where the app keeps the person's on/off choice, for `npm run remove:assistant`. */
+  choiceFile?: string
 }
 
 export type AppState = 'never' | 'gone' | 'off' | 'running' | 'closed'

@@ -16,7 +16,7 @@ import type {
 import { debugError } from '../logger'
 import { atomicWriteJsonSync } from '../persistence/atomicFile'
 import { AssistantBridge } from './bridge'
-import { assistantHome } from './files'
+import { assistantHome, CHOICE_FILENAME } from './files'
 import { writeAppInfo } from './launchState'
 import {
   connectChatgpt,
@@ -41,7 +41,7 @@ let recent: AssistantCall[] = []
 
 // The choice has its own small file, not settings.json: the Settings dialog
 // saves a whole draft, which could turn this back on or off unnoticed.
-const choiceFile = () => join(app.getPath('userData'), 'chat-assistant.json')
+const choiceFile = () => join(app.getPath('userData'), CHOICE_FILENAME)
 
 function isEnabled(): boolean {
   if (!existsSync(choiceFile())) return false
@@ -68,6 +68,7 @@ function recordAppInfo(enabled: boolean): void {
       args: app.isPackaged ? [] : [app.getAppPath()],
       pid: process.pid,
       enabled,
+      choiceFile: choiceFile(),
     })
   } catch (error) {
     debugError('assistant', 'could not write app.json:', error)
@@ -183,7 +184,7 @@ export async function connectChatApp(chatApp: ChatApp): Promise<AssistantConnect
 export async function disconnectChatApps(): Promise<AssistantConnectResult> {
   await setAssistantEnabled(false)
   try {
-    const manual = await disconnectAll(assistantHome())
+    const { manual } = await disconnectAll(assistantHome())
     const inApps =
       'To finish, remove the plugin in the chat app: Claude > Settings > Extensions, or ChatGPT > Plugins.'
     return { ok: true, message: manual.length ? `${inApps} Also ${manual.join('; ')}.` : inApps }
