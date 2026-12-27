@@ -6,11 +6,19 @@ directories:
 files:
   - dist/**/*
   - dist-electron/**/*
+  # Loaded by the main process for the tray and the window. Without them the
+  # packaged app stops at the tray and never opens a window.
+  - public/icons/llm-aggregator.png
+  - public/icons/llm-aggregator.icns
   - "!node_modules/**/*"
   # Turndown's HTML converter resolves @mixmark-io/domino at runtime from the
   # main-process bundle, so the portable package must carry that production
   # dependency even though the rest of node_modules stays excluded.
   - node_modules/@mixmark-io/domino/**/*
+# File names follow grabpages: <app>-<version>-<platform>-<arch>[-<kind>].<ext>.
+# "LLM.Aggregator" is spelled out because GitHub turns the space in productName
+# into a dot on upload, which would break the names in the checksum files.
+# scripts/create-release-checksums.mjs expects these names.
 mac:
   icon: public/icons/llm-aggregator.icns
   category: public.app-category.productivity
@@ -23,7 +31,7 @@ mac:
     - target: zip
       arch:
         - arm64
-  artifactName: "${productName}-${version}-mac.${ext}"
+  artifactName: "LLM.Aggregator-${version}-mac-${arch}.${ext}"
 win:
   icon: public/icons/llm-aggregator.ico
   target:
@@ -46,15 +54,16 @@ linux:
     - AppImage
     - deb
   category: Utility
-  artifactName: "${productName}-${version}-linux.${ext}"
+  # x64 is literal: ${arch} would give x86_64 for AppImage and amd64 for deb.
+  artifactName: "LLM.Aggregator-${version}-linux-x64.${ext}"
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  artifactName: "${productName}-${version}-win-setup.${ext}"
+  artifactName: "LLM.Aggregator-${version}-win-${arch}-setup.${ext}"
 portable:
-  artifactName: "${productName}-${version}-win-portable.${ext}"
+  artifactName: "LLM.Aggregator-${version}-win-${arch}-portable.${ext}"
 msi:
   oneClick: false
   perMachine: false
   upgradeCode: "70DA883D-10E1-456D-BFBB-6E77AAE20DFC"
-  artifactName: "${productName}-${version}-win-msi.${ext}"
+  artifactName: "LLM.Aggregator-${version}-win-${arch}.${ext}"

@@ -732,12 +732,35 @@ intentionally deferred to a later release.
 Run clean install/uninstall validation inside a disposable Windows VM with:
 
 ```powershell
-.\scripts\validate-msi-lifecycle.ps1 -CurrentMsi '.\dist\LLM Aggregator-<version>-win.msi'
+.\scripts\validate-msi-lifecycle.ps1 -CurrentMsi '.\dist\LLM.Aggregator-<version>-win-x64.msi'
 ```
 
 To exercise a major upgrade, also pass `-PreviousMsi` pointing to an older MSI. The script
 uses silent Windows Installer operations and writes verbose logs beneath the VM's temporary
 directory. Do not run it on a workstation where an installation must be preserved.
+
+### Releasing on GitHub
+
+The `Desktop Release` workflow builds every package on GitHub. It works like the one in
+grabpages and starts when a version tag is pushed. The tag must match the version in
+`package.json`:
+
+```bash
+git tag -a v2.3.0 -m "LLM Aggregator v2.3.0"
+git push origin v2.3.0
+```
+
+1. The Windows, macOS and Linux jobs each run `npm run check`, build with
+   `npm run electron:build:<win|mac|linux>`, and start the packaged app as a smoke test.
+2. If all three pass, the packages and one SHA-256 file per platform are attached to a **draft**
+   release. Nothing is public until you press **Publish release** on GitHub.
+
+The workflow stops if the version is already published. To run it again for an existing tag,
+use **Run workflow** on the Actions page; this refills an unpublished draft. Pull requests that
+change the packaging run a trial build without creating a release.
+
+The Windows and macOS packages are not signed with a developer certificate, so both systems may
+warn when the app is first opened.
 
 ---
 
