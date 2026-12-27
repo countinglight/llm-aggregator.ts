@@ -756,8 +756,11 @@ git push origin v2.3.0
    release. Nothing is public until you press **Publish release** on GitHub.
 
 The workflow stops if the version is already published. To run it again for an existing tag,
-use **Run workflow** on the Actions page; this refills an unpublished draft. Pull requests that
-change the packaging run a trial build without creating a release.
+use **Run workflow** on the Actions page; this refills an unpublished draft.
+
+The only other GitHub build is `CI`, which runs `npm run check` and a smoke test on each push to
+`master`. Pushes to other branches and pull requests start nothing on GitHub, so run
+`npm run check` before merging, and build the packages locally when packaging changes.
 
 The Windows and macOS packages are not signed with a developer certificate, so both systems may
 warn when the app is first opened.
