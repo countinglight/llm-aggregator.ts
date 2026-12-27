@@ -58,9 +58,9 @@
     "primevue": "^4.2.0",
     "turndown": "^7.2.4",
     "turndown-plugin-gfm": "^1.0.2",
-    "vue": "^3.4.0",
+    "vue": "^3.5.48",
     "yauzl": "^2.10.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -88,7 +88,7 @@
     "vue-tsc": "^2.0.0"
   },
   "allowScripts": {
-    "electron@43.2.0": true,
+    "electron@43.10.1": true,
     "electron-winstaller@5.4.0": true
   }
 }
