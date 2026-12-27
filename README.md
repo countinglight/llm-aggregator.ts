@@ -1026,10 +1026,7 @@ read your archive, save an answer from the chat, organize threads, and operate t
 Choose **Tools → Connect Chat Assistant** (also in the Command Palette):
 
 - **Claude Desktop**: Claude opens and asks to install the extension. Choose Install, then start a new
-  chat. If Claude does not ask, open Settings > Desktop app in Claude Desktop and choose Manage next to
-  Extensions (some versions have Settings > Extensions instead). Drag `llm-aggregator.mcpb` onto that
-  page from the `.llm-aggregator` folder in your home folder and choose Install. If Extensions is
-  missing, your organization may have turned extensions off.
+  chat. If Claude does not ask, your organization may have turned extensions off.
 - **ChatGPT desktop**: installed with ChatGPT's own command line. Quit ChatGPT (Cmd+Q on a Mac), open
   it again and start a new chat. If the app says it could not install it, open Plugins in ChatGPT's
   sidebar, choose "Personal" and press + on LLM Aggregator.

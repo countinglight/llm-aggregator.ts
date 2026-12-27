@@ -100,13 +100,9 @@ export interface FileOpener {
   showItemInFolder: (file: string) => void
 }
 
-/**
- * Starts Claude Desktop on Windows with the extension, through the command its
- * Store package adds. Resolves to an error message, or '' when it started.
- */
-export function openWithClaudeOnWindows(file: string, localAppData = process.env.LOCALAPPDATA ?? ''): Promise<string> {
-  const command = join(localAppData, 'Microsoft', 'WindowsApps', 'claude-desktop.exe')
-  return new Promise((resolve) => {
+/** Starts `command` with `file`. Resolves to an error message, or '' when it started. */
+const startWith = (command: string, file: string): Promise<string> =>
+  new Promise((resolve) => {
     // It may be Claude itself that starts here, so it must outlive this app.
     const claude = spawn(command, [file], { detached: true, stdio: 'ignore' })
     claude.once('error', (error) => resolve(error.message))
@@ -115,13 +111,22 @@ export function openWithClaudeOnWindows(file: string, localAppData = process.env
       resolve('')
     })
   })
+
+/**
+ * Gives Claude Desktop on Windows the extension, through the command its Store
+ * package adds, or the program itself where the older installer put it.
+ */
+export async function openWithClaudeOnWindows(file: string, localAppData = process.env.LOCALAPPDATA ?? ''): Promise<string> {
+  const packaged = join(localAppData, 'Microsoft', 'WindowsApps', 'claude-desktop.exe')
+  const error = await startWith(packaged, file)
+  return error && startWith(join(localAppData, 'AnthropicClaude', 'claude.exe'), file)
 }
 
 /**
- * Hands the extension to Claude Desktop. On Windows the file is never just
- * opened: Claude's Store package does not register `.mcpb`, so Windows would ask
- * which app to use, or start whatever else claimed the type, and still report
- * success. Where Claude cannot be started, the person gets the file and the steps.
+ * Hands the extension to Claude Desktop, which asks once to install it. On
+ * Windows the file is never just opened: Claude's Store package does not
+ * register `.mcpb`, so Windows would ask which app to use, or start whatever
+ * else claimed the type, and still report success.
  */
 export async function offerClaudeExtension(
   file: string,
@@ -129,21 +134,19 @@ export async function offerClaudeExtension(
   platform: NodeJS.Platform = process.platform,
   openOnWindows = openWithClaudeOnWindows,
 ): Promise<string> {
-  const steps = (from: string) => [
-    `1. Open ${CLAUDE_EXTENSIONS_PAGE}.`,
-    `2. Drag ${basename(file)} there from ${from}.`,
-    '3. Choose Install, then start a new chat.',
-  ]
   const error = await (platform === 'win32' ? openOnWindows(file) : opener.openPath(file))
   if (!error) {
-    return [
-      `Claude Desktop should now ask to install "${APP_NAME}". Choose Install, then start a new chat.`,
-      'If it does not ask, in Claude Desktop:',
-      ...steps(dirname(file)),
-    ].join('\n')
+    return (
+      'Choose Install in Claude Desktop, then start a new chat there. ' +
+      'If Claude does not ask, your organization may have turned extensions off.'
+    )
   }
+  debugError('assistant', 'starting Claude Desktop failed:', error)
   opener.showItemInFolder(file)
-  return ['One step is left, in Claude Desktop:', ...steps(`the folder that just opened (${dirname(file)})`)].join('\n')
+  return [
+    'Claude Desktop could not be started. If it is not installed, install it and press this button again.',
+    `If it is installed, open ${CLAUDE_EXTENSIONS_PAGE} in Claude and drag ${basename(file)} from the folder that just opened onto the box for extension files. Claude takes it only there.`,
+  ].join('\n')
 }
 
 // ─── ChatGPT desktop ─────────────────────────────────────────────────────────
