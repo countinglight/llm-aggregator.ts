@@ -5,6 +5,9 @@ directories:
   output: dist
 files:
   - dist/**/*
+  # Packages are written to dist/ too. Without this the unpacked app (a full
+  # copy of Electron) goes into app.asar: 300+ MB and minutes more compressing.
+  - "!dist/{*-unpacked,mac,mac-*}{,/**/*}"
   - dist-electron/**/*
   # Loaded by the main process for the tray and the window. Without them the
   # packaged app stops at the tray and never opens a window.
