@@ -10,9 +10,19 @@ import { recoverThreadDeletions } from './services/threadDeletionService'
 import { ACCELERATORS, hintFor, renderKeys, styleForPlatform } from '../shared/accelerators'
 import { isSameAppNavigation, windowOpenAction } from './security/navigationPolicy'
 import type { SenderPolicy } from './ipc/senderPolicy'
+import { assistantWindowGone, stopBridge } from './services/assistant/assistantService'
+import { requestedChatServer, runChatServer } from './services/assistant/serverFallback'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
+
+// One window per archive: a chat app may start the app while it is already
+// open. Copies with their own user data (tests) are independent.
+const chatServer = requestedChatServer(process.argv)
+const isFirstInstance = !chatServer && app.requestSingleInstanceLock()
+if (chatServer) runChatServer(chatServer)
+else if (!isFirstInstance) app.quit()
+app.on('second-instance', () => showMainWindow())
 
 // ─── App origin (computed once) ──────────────────────────────────────────────
 // The renderer entry — dev server URL or packaged index.html. Both the
@@ -99,6 +109,12 @@ Search & optional AI
 - Search box (${mod}+F or /): full-text or tag search; switch scope to the whole archive.
 - LLM Lens: optional archive exploration panel. Enable it in Settings → AI; it requires
   an OpenAI key and embeddings. Semantic search and metadata are available independently.
+
+Chat assistant
+- Tools → Connect Chat Assistant adds this app to Claude Desktop, ChatGPT desktop or
+  Gemini CLI. You can then ask there how the app works, search your archive, save answers
+  to it, and operate the window. It is off until you turn it on. What the chat app reads
+  from your archive goes to its provider.
 
 Discoverability
 - Every command is available in the Command Palette (${mod}+K) and in this application menu bar.
@@ -317,6 +333,8 @@ control and is reached from the menu or the Command Palette.`
         { type: 'separator' },
         mi('Inspect & Repair Archive…', 'tools.inspectArchive'),
         { type: 'separator' },
+        mi('Connect Chat Assistant…', 'tools.chatAssistant'),
+        { type: 'separator' },
         mi('Reset Archive (Clear Everything)…', 'tools.resetArchive'),
       ]
     },
@@ -412,7 +430,11 @@ function createWindow() {
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
     console.error('[main] Window failed to load:', { errorCode, errorDescription, validatedURL })
   })
+  wc.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) assistantWindowGone()
+  })
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    assistantWindowGone()
     console.error('[main] Renderer process gone:', details)
   })
   mainWindow.webContents.on('unresponsive', () => {
@@ -436,6 +458,7 @@ function createWindow() {
   }
 
   mainWindow.on('closed', () => {
+    assistantWindowGone()
     mainWindow = null
   })
 }
@@ -476,7 +499,10 @@ function lockDownDefaultSession(): void {
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission))
 }
 
+app.on('will-quit', stopBridge)
+
 app.whenReady().then(() => {
+  if (!isFirstInstance) return
   // Must run before any secrets read: moves a legacy plaintext secrets.json aside
   // so live keys are not left sitting in clear text with nothing to clean them up.
   initSecretsStorage()

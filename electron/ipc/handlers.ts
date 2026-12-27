@@ -59,6 +59,14 @@ import {
   syncFromArchive,
   invalidateCache as invalidateTagCache,
 } from '../services/tagDictionaryService'
+import {
+  assistantReply,
+  assistantStatus,
+  assistantWindowReady,
+  connectChatApp,
+  disconnectChatApps,
+  setAssistantEnabled,
+} from '../services/assistant/assistantService'
 import { CH, EVENT_CH } from '../../shared/contracts'
 import { createRegistrar } from './registerValidatedHandler'
 import type { SenderPolicy } from './senderPolicy'
@@ -80,6 +88,20 @@ export function registerIpcHandlers(policy: SenderPolicy): void {
       return { ok: true }
     }
     return { ok: false }
+  })
+
+  // ─── Chat assistant ────────────────────────────────────────
+  r.handle(CH.assistantReady, ({ sender }) => assistantWindowReady({
+    sendRequest: (request) => sender.send(EVENT_CH.assistantRequest, request),
+    sendStatus: (status) => sender.send(EVENT_CH.assistantStatusChanged, status),
+  }))
+  r.handle(CH.assistantStatus, () => assistantStatus())
+  r.handle(CH.assistantSetEnabled, (_event, enabled) => setAssistantEnabled(enabled))
+  r.handle(CH.assistantConnect, (_event, chatApp) => connectChatApp(chatApp))
+  r.handle(CH.assistantDisconnect, () => disconnectChatApps())
+  r.handle(CH.assistantReply, (_event, id, result) => {
+    // `data` is optional to zod because it is `unknown`; the bridge needs the key.
+    assistantReply(id, result.ok ? { ok: true, data: result.data } : result)
   })
 
   // ─── Settings ──────────────────────────────────────────────

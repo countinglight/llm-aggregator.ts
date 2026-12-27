@@ -20,6 +20,9 @@ import InsightsPanel from './components/InsightsPanel.vue'
 import SharedLinkImportDialog from './components/SharedLinkImportDialog.vue'
 import BulkImportDialog from './components/BulkImportDialog.vue'
 import ArchiveResetDialog from './components/ArchiveResetDialog.vue'
+import ChatAssistantDialog from './components/ChatAssistantDialog.vue'
+import { startAssistantBridge } from './assistant/bridge'
+import { createAssistantCommands } from './assistant/commands'
 import { useThreadStore } from './stores/threadStore'
 import { useQAStore } from './stores/qaStore'
 import { useUIStore } from './stores/uiStore'
@@ -68,6 +71,8 @@ const bulkImportProgress = ref<BulkImportProgress | null>(null)
 const bulkImportResult = ref<BulkImportCommitResult | null>(null)
 const bulkImportPreparing = ref(false)
 const showArchiveReset = ref(false)
+const showChatAssistant = ref(false)
+let stopAssistantBridge: (() => void) | null = null
 let disposeMenuListener: (() => void) | null = null
 let disposeProgressListener: (() => void) | null = null
 
@@ -181,6 +186,7 @@ const appCommands: AppCommand[] = [
   cmd('view.generateEmbeddings', 'Generate All Embeddings', () => void generateAllEmbeddings()),
   cmd('view.annotationPass', 'Run Confidence Annotation Pass', () => { showAnnotationDialog.value = true }),
   cmd('tools.inspectArchive', 'Inspect & Repair Archive', () => { showArchiveInspection.value = true }),
+  cmd('tools.chatAssistant', 'Connect Chat Assistant', () => { showChatAssistant.value = true }),
   cmd('tools.resetArchive', 'Reset Archive (Clear Everything)', () => { showArchiveReset.value = true }),
   cmd('app.settings', 'Open Settings', openSettings),
   cmd('app.commandPalette', 'Open Command Palette', openCommandPalette),
@@ -188,9 +194,10 @@ const appCommands: AppCommand[] = [
 ]
 
 const isLensCommand = (id: string) => id === 'view.lens' || id.startsWith('lens.')
+const isCommandAvailable = (id: string) => lensEnabled.value || !isLensCommand(id)
 
 function handleMenuAction(action: string) {
-  if (isLensCommand(action) && !lensEnabled.value) return
+  if (!isCommandAvailable(action)) return
   const command = appCommands.find((c) => c.id === action)
   command?.run()
 }
@@ -199,7 +206,7 @@ const filteredCommands = computed(() => {
   const query = commandQuery.value.trim().toLowerCase()
   // Exclude "Open Command Palette" — you're already in it here.
   const commands = appCommands.filter((c) =>
-    c.id !== 'app.commandPalette' && (lensEnabled.value || !isLensCommand(c.id)),
+    c.id !== 'app.commandPalette' && isCommandAvailable(c.id),
   )
   if (!query) return commands
   return commands.filter((command) => {
@@ -242,6 +249,10 @@ onMounted(async () => {
   disposeMenuListener = window.api.onMenuAction?.(handleMenuAction) ?? null
 
   void loadInitialPairs()
+  // After the load has begun, so a chat request made at startup waits for it.
+  stopAssistantBridge = startAssistantBridge(
+    createAssistantCommands({ menu: appCommands, isAvailable: isCommandAvailable }),
+  )
 })
 
 async function loadInitialPairs() {
@@ -277,6 +288,7 @@ onUnmounted(() => {
   window.removeEventListener('llm:import-file', handleImportFileEvent)
   window.removeEventListener('llm:import-shared-link', handleImportSharedLinkEvent)
   disposeMenuListener?.()
+  stopAssistantBridge?.()
   disposeProgressListener?.()
 })
 
@@ -1036,6 +1048,8 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     v-model:visible="showArchiveReset"
     @reset="handleArchiveReset"
   />
+
+  <ChatAssistantDialog v-model:visible="showChatAssistant" />
 
   <!-- Loading screen -->
   <div

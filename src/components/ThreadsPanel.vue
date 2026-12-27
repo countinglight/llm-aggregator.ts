@@ -13,6 +13,7 @@ import ContextMenu from 'primevue/contextmenu'
 import type { MenuItem } from 'primevue/menuitem'
 import { useSelectionModel } from '../composables/useSelectionModel'
 import { usePanelCommands } from '../composables/usePanelCommands'
+import { useOpenThread } from '../composables/useOpenThread'
 import ItemPickerDialog from './ItemPickerDialog.vue'
 import NewThreadForm from './NewThreadForm.vue'
 
@@ -124,20 +125,7 @@ function parseTags(raw: string): string[] {
     .filter((t) => t.length > 0)
 }
 
-function selectThread(tid: string) {
-  threadStore.selectThread(tid)
-  uiStore.setLastUsedThreadId(tid)
-  uiStore.showAllQAs = false
-  uiStore.showUnthreaded = false
-  uiStore.showGlobalSearchResults = false
-  // Auto-select the first QA in the thread
-  const thread = threadStore.threads[tid]
-  if (thread && thread.items.length > 0) {
-    qaStore.selectPair(thread.items[0])
-  } else {
-    qaStore.selectedPairId = null
-  }
-}
+const selectThread = useOpenThread()
 
 /** The rename editor requires a non-empty name; surfaced as a disabled action. */
 const canFinishRename = computed(() => editingName.value.trim().length > 0)

@@ -89,6 +89,14 @@ export const CH = {
   duplicatesScan: 'duplicates:scan',
   duplicatesDelete: 'duplicates:delete',
 
+  // Chat assistant
+  assistantReady: 'assistant:ready',
+  assistantStatus: 'assistant:status',
+  assistantSetEnabled: 'assistant:setEnabled',
+  assistantConnect: 'assistant:connect',
+  assistantDisconnect: 'assistant:disconnect',
+  assistantReply: 'assistant:reply',
+
   // Shell
   openExternal: 'openExternal',
 } as const
@@ -98,6 +106,8 @@ export const EVENT_CH = {
   menuAction: 'menu-action',
   archiveImportProgress: 'archive-import:progress',
   archiveLoadProgress: 'archive-load:progress',
+  assistantRequest: 'assistant:request',
+  assistantStatusChanged: 'assistant:status-changed',
 } as const
 
 export type ChannelKey = keyof typeof CH

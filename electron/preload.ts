@@ -2,6 +2,13 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { CH, EVENT_CH } from '../shared/contracts/channels'
 import { extractWireError } from '../shared/contracts/errorWire'
 import type { BulkImportSelectionContract } from '../shared/contracts/import'
+import type {
+  AssistantConnectResult,
+  AssistantReply,
+  AssistantRequest,
+  AssistantStatus,
+  ChatApp,
+} from '../shared/assistant/types'
 
 /**
  * Recover a clean Error from a serialized IPC rejection. Main encodes coded
@@ -433,6 +440,19 @@ export interface ElectronAPI {
   /** Move the archive, threads, tags and embeddings aside; returns the backup path. */
   archiveReset: () => Promise<ArchiveResetResult>
 
+  // Chat assistant
+  /** The command registry is ready to answer; starts the bridge if it was left on. */
+  assistantReady: () => Promise<AssistantStatus>
+  assistantStatus: () => Promise<AssistantStatus>
+  assistantSetEnabled: (enabled: boolean) => Promise<AssistantStatus>
+  /** Install the plugin in a chat app and turn chat control on. */
+  assistantConnect: (chatApp: ChatApp) => Promise<AssistantConnectResult>
+  /** Turn chat control off and remove the plugins. */
+  assistantDisconnect: () => Promise<AssistantConnectResult>
+  assistantReply: (id: number, result: AssistantReply) => Promise<void>
+  onAssistantRequest: (callback: (request: AssistantRequest) => void) => () => void
+  onAssistantStatus: (callback: (status: AssistantStatus) => void) => () => void
+
   // Open a rendered-content link in the system browser. Resolves { ok:false }
   // when the URL is not an accepted https:/mailto: link.
   openExternal: (url: string) => Promise<{ ok: boolean }>
@@ -641,6 +661,23 @@ const api: ElectronAPI = {
 
   archiveResetPreview: () => call(CH.archiveResetPreview),
   archiveReset: () => call(CH.archiveReset),
+
+  assistantReady: () => call(CH.assistantReady),
+  assistantStatus: () => call(CH.assistantStatus),
+  assistantSetEnabled: (enabled) => call(CH.assistantSetEnabled, enabled),
+  assistantConnect: (chatApp) => call(CH.assistantConnect, chatApp),
+  assistantDisconnect: () => call(CH.assistantDisconnect),
+  assistantReply: (id, result) => call(CH.assistantReply, id, result),
+  onAssistantRequest: (callback) => {
+    const handler = (_event: IpcRendererEvent, request: AssistantRequest) => callback(request)
+    ipcRenderer.on(EVENT_CH.assistantRequest, handler)
+    return () => ipcRenderer.removeListener(EVENT_CH.assistantRequest, handler)
+  },
+  onAssistantStatus: (callback) => {
+    const handler = (_event: IpcRendererEvent, status: AssistantStatus) => callback(status)
+    ipcRenderer.on(EVENT_CH.assistantStatusChanged, handler)
+    return () => ipcRenderer.removeListener(EVENT_CH.assistantStatusChanged, handler)
+  },
 
   openExternal: (url) => call(CH.openExternal, url),
 

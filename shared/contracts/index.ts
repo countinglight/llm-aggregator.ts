@@ -42,6 +42,7 @@ import {
   SuggestionJobIdSchema,
 } from './llm'
 import { TagDictionarySchema, AliasesSchema } from './tags'
+import { AssistantReplySchema, AssistantRequestId, ChatAppSchema } from './assistant'
 
 export * from './channels'
 export * from './common'
@@ -50,6 +51,7 @@ export * from './archive'
 export * from './import'
 export * from './llm'
 export * from './tags'
+export * from './assistant'
 
 const noArgs = z.tuple([])
 
@@ -132,6 +134,14 @@ export const channelArgs = {
   // Duplicate cleanup
   [CH.duplicatesScan]: noArgs,
   [CH.duplicatesDelete]: z.tuple([DuplicateCleanupRequestSchema]),
+
+  // Chat assistant
+  [CH.assistantReady]: noArgs,
+  [CH.assistantStatus]: noArgs,
+  [CH.assistantSetEnabled]: z.tuple([z.boolean()]),
+  [CH.assistantConnect]: z.tuple([ChatAppSchema]),
+  [CH.assistantDisconnect]: noArgs,
+  [CH.assistantReply]: z.tuple([AssistantRequestId, AssistantReplySchema]),
 
   // Shell
   [CH.openExternal]: z.tuple([UrlString]),

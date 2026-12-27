@@ -3,6 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import electron from 'vite-plugin-electron'
 import renderer from 'vite-plugin-electron-renderer'
 import { resolve } from 'path'
+import { userManualPlugin } from './electron/services/assistant/manual'
 import { fileURLToPath } from 'url'
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
@@ -61,6 +62,13 @@ export default defineConfig({
             },
           },
         },
+      },
+      {
+        // Chat server carried by the chat apps' plugins; plain Node, no Electron.
+        entry: { 'assistant-server': 'electron/services/assistant/server.ts' },
+        // No-op: a rebuild must not start or reload the app.
+        onstart() {},
+        vite: { plugins: [userManualPlugin()], build: { outDir: 'dist-electron' } },
       },
       {
         entry: 'electron/preload.ts',

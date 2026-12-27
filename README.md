@@ -27,7 +27,7 @@ Built with Vue 3, TypeScript, Electron, and PrimeVue.
 15. [Runtime Configuration](#runtime-configuration)
 16. [Data Model and File Format](#data-model-and-file-format)
 17. [Optional LLM Lens](#optional-llm-lens)
-18. [Claude Desktop MCP Integration](#claude-desktop-mcp-integration)
+18. [Chat Assistant](#chat-assistant)
 19. [Project Structure](#project-structure)
 20. [Technology Stack](#technology-stack)
 21. [Generative AI Usage](#generative-ai-usage)
@@ -444,7 +444,8 @@ a single button:
   - **View** — archive search results, favorites, recently accessed, Q&A sort order; search type and
     scope; Dark Mode; every LLM Lens action when enabled; panel visibility, content zoom, and
     standard reload / zoom / full-screen / dev-tools.
-  - **Tools** — tag dictionary, embeddings, confidence annotation, and **Inspect & Repair Archive**.
+  - **Tools** — tag dictionary, embeddings, confidence annotation, **Inspect & Repair Archive**,
+    **Connect Chat Assistant**, and Reset Archive.
   - **Help** — Open Command Palette, Keyboard Shortcuts, Usage Information, About.
 
   Menu items show their keyboard shortcut as a hint in parentheses.
@@ -989,15 +990,64 @@ can still work when provider discovery is temporarily unavailable.
 
 ---
 
-## Claude Desktop MCP Integration
+## Chat Assistant
 
-To expose saved conversations to Claude Desktop via MCP:
+You can use LLM Aggregator from a chat app on the same computer: ask how the app works, search and
+read your archive, save an answer from the chat, organize threads, and operate the window.
 
-1. Use files under build/claude/claude-conversation-mcp.
-2. Configure server path and target archive directory in index.js.
-3. Use build/claude/config/claude_desktop_config.json as a config template.
+### Connect a chat app
 
-Current status: manual setup, planned future automation.
+Choose **Tools → Connect Chat Assistant** (also in the Command Palette):
+
+- **Claude Desktop**: Claude opens and asks to install the extension. Choose Install. If nothing
+  opens, the app shows the saved `.mcpb` file; drag it into Claude Desktop under Settings >
+  Extensions.
+- **ChatGPT desktop**: quit and reopen ChatGPT, open Plugins, choose "Personal plugins" and press +
+  on LLM Aggregator.
+- **Gemini CLI**: installed with Gemini's own command. Start Gemini CLI again afterwards.
+
+Adding a chat app also turns on **Let a chat app use LLM Aggregator** in the same dialog. It is off
+until then, and you can switch it off at any time.
+
+Then just ask, for example: "What have I saved about gradient descent?", "Save this answer to my
+Optimization thread", or "How do I export a thread?"
+
+If the app is closed, a request that needs it opens it. Only one copy of the app runs at a time;
+starting it again brings the open window forward.
+
+### What the chat app can do
+
+- Read: search the archive, list and read threads and Q&As, tags, and what the window shows.
+- Add and change: create or edit a Q&A or a thread, add or remove a Q&A in a thread. Your tag rules
+  apply.
+- Operate the window: open a thread or Q&A, search, and run any menu command.
+
+Deleting, merging and resetting open the app's own confirmation, which only you can complete.
+Commands that overwrite something or use your AI provider are marked, so that the chat app can ask
+you first.
+
+### Privacy and safety
+
+- What the chat app reads from your archive goes to its provider as part of your conversation.
+- The app listens on this computer only (127.0.0.1), and only while the switch is on. Each request
+  needs a secret that is renewed at every start and stored where only your user account can read it.
+  Requests from web pages are refused.
+- The dialog lists recent requests by name. Their content is not kept.
+
+### Disconnect
+
+**Disconnect Chat Apps** in the same dialog turns the connection off and removes the ChatGPT plugin,
+the Gemini extension and the app's connection files. Claude Desktop, and a plugin already installed
+in ChatGPT, are removed in the chat app: Claude > Settings > Extensions, or ChatGPT > Plugins.
+
+### Where things are
+
+| Path | Contents |
+| --- | --- |
+| `~/.llm-aggregator/` | Connection details, the command list and the Claude extension file |
+| `~/.codex/plugins/llm-aggregator/` | The ChatGPT plugin |
+| `~/.agents/plugins/marketplace.json` | One entry that offers the plugin in ChatGPT |
+| `chat-assistant.json` in the app's user data | Whether the switch is on |
 
 ---
 
