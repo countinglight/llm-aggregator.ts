@@ -194,7 +194,7 @@ export const ACCELERATORS: readonly Accelerator[] = [
     id: 'io.export',
     commandId: 'io.export',
     keys: ['Mod+Shift+E'],
-    description: 'Export selected Q&A or thread to file',
+    description: 'Export selected Q&A (or the thread, if no Q&A is selected)',
     context: 'Q&A or thread selected',
     scope: 'global',
   },

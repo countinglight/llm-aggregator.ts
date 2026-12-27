@@ -12,6 +12,9 @@ import Menu from 'primevue/menu'
 import ContextMenu from 'primevue/contextmenu'
 import type { MenuItem } from 'primevue/menuitem'
 import { useSelectionModel } from '../composables/useSelectionModel'
+import { usePanelCommands } from '../composables/usePanelCommands'
+import { useOpenThread } from '../composables/useOpenThread'
+import ItemPickerDialog from './ItemPickerDialog.vue'
 import NewThreadForm from './NewThreadForm.vue'
 
 const threadStore = useThreadStore()
@@ -122,20 +125,7 @@ function parseTags(raw: string): string[] {
     .filter((t) => t.length > 0)
 }
 
-function selectThread(tid: string) {
-  threadStore.selectThread(tid)
-  uiStore.setLastUsedThreadId(tid)
-  uiStore.showAllQAs = false
-  uiStore.showUnthreaded = false
-  uiStore.showGlobalSearchResults = false
-  // Auto-select the first QA in the thread
-  const thread = threadStore.threads[tid]
-  if (thread && thread.items.length > 0) {
-    qaStore.selectPair(thread.items[0])
-  } else {
-    qaStore.selectedPairId = null
-  }
-}
+const selectThread = useOpenThread()
 
 /** The rename editor requires a non-empty name; surfaced as a disabled action. */
 const canFinishRename = computed(() => editingName.value.trim().length > 0)
@@ -231,15 +221,17 @@ async function suggestThreadTitle() {
   }
 }
 
-function deletionMessage(threadCount: number, qaCount: number, sharedQaCount: number, sharedThreadCount: number): string {
-  const threadWord = threadCount === 1 ? 'thread' : 'threads'
+function deletionMessage(threadIds: string[], qaCount: number, sharedQaCount: number, sharedThreadCount: number): string {
+  const threadCount = threadIds.length
+  // Name a single thread: a menu command is not anchored to a visible row.
+  const threadLabel = threadCount === 1 ? `thread "${threadStore.threads[threadIds[0]]?.name ?? threadIds[0]}"` : `${threadCount} threads`
   const qaWord = qaCount === 1 ? 'Q&A' : 'Q&As'
   const sharedWord = sharedQaCount === 1 ? 'shared Q&A' : 'shared Q&As'
   const ownerWord = sharedThreadCount === 1 ? 'other thread' : 'other threads'
   const retained = sharedQaCount > 0
     ? ` ${sharedQaCount} ${sharedWord} will remain in ${sharedThreadCount} ${ownerWord}.`
     : ''
-  return `Delete ${threadCount} ${threadWord} and ${qaCount} ${qaWord} used only by ${threadCount === 1 ? 'it' : 'them'}?${retained} This cannot be undone.`
+  return `Delete ${threadLabel} and ${qaCount} ${qaWord} used only by ${threadCount === 1 ? 'it' : 'them'}?${retained} This cannot be undone.`
 }
 
 async function confirmDeleteThreads(ids: string[], afterDelete?: () => void) {
@@ -247,7 +239,7 @@ async function confirmDeleteThreads(ids: string[], afterDelete?: () => void) {
     const preview = await threadStore.previewDeleteThreads(ids)
     confirm.require({
       message: deletionMessage(
-        preview.threadIds.length,
+        preview.threadIds,
         preview.qaIdsToDelete.length,
         preview.sharedQaIds.length,
         preview.sharedThreadIds.length,
@@ -339,6 +331,12 @@ watch(
   () => threadStore.filteredSortedThreadIds,
   (ids) => selection.prune(ids),
 )
+
+// Viewing a thread outside the highlighted set (creating or importing one) ends
+// that selection, so "selected" never means a row the user has left.
+watch(() => threadStore.selectedThreadId, (tid) => {
+  if (tid && !selection.isSelected(tid)) selection.clear()
+})
 
 function selectAllThreads() {
   selection.selectAll(threadStore.filteredSortedThreadIds)
@@ -455,11 +453,110 @@ async function bulkExportThreads() {
 }
 
 function onRenameSelectedThreadRequest() {
-  if (!threadStore.selectedThreadId) return
-  startRename(threadStore.selectedThreadId)
+  const ids = commandTargets()
+  if (ids.length === 0) return
+  revealPanel()
+  // Only one thread can be renamed at a time: with several highlighted, use the viewed one.
+  const tid = ids.length > 1 && threadStore.selectedThreadId ? threadStore.selectedThreadId : ids[0]
+  // The form replaces the thread's row, so a filtered-out thread must reappear.
+  if (!threadStore.filteredSortedThreadIds.includes(tid)) clearAllFilters()
+  startRename(tid)
 }
 
+/** What "selected" means to a menu command: the highlighted rows, else the viewed thread. */
+function commandTargets(): string[] {
+  const ids = [...selection.selectedIds.value]
+  if (ids.length > 0) return ids
+  if (threadStore.selectedThreadId) return [threadStore.selectedThreadId]
+  toast.add({ severity: 'info', summary: 'No thread selected', detail: 'Select a thread first.', life: 3000 })
+  return []
+}
+
+function exportTargets() {
+  const ids = commandTargets()
+  if (ids.length > 1) void bulkExportThreads()
+  else if (ids.length === 1) void exportThread(ids[0])
+}
+
+function deleteTargets() {
+  const ids = commandTargets()
+  if (ids.length > 0) void confirmDeleteThreads(ids, () => selection.clear())
+}
+
+/** Commands that open an inline form or filter are useless in a collapsed panel. */
+function revealPanel() {
+  uiStore.setThreadsCollapsed(false)
+  uiStore.isSidebarVisible = true
+}
+
+function suggestTitleForTarget() {
+  onRenameSelectedThreadRequest()
+  if (editingThreadId.value) void suggestThreadTitle()
+}
+
+const showPicker = ref(false)
+const pickerMode = ref<'open' | 'tag'>('open')
+const pickerOptions = computed(() => {
+  if (!showPicker.value) return []
+  if (pickerMode.value === 'open') {
+    return threadStore.sortedThreadIds.map((tid) => ({ id: tid, name: threadStore.threads[tid].name }))
+  }
+  return threadStore.allThreadTags.map((tag) => ({
+    id: tag,
+    name: threadStore.activeTagFilters.includes(tag) ? `✓ ${tag}` : tag,
+  }))
+})
+
+function openPicker(mode: 'open' | 'tag') {
+  pickerMode.value = mode
+  showPicker.value = true
+}
+
+function onPicked(picked: string) {
+  showPicker.value = false
+  if (pickerMode.value === 'tag') {
+    threadStore.toggleTagFilter(picked)
+    return
+  }
+  selection.handleClick(picked, threadStore.filteredSortedThreadIds)
+  selectThread(picked)
+}
+
+function focusFilter(mode: 'name' | 'content') {
+  revealPanel()
+  filterMode.value = mode
+  void nextTick(() => (document.querySelector('[data-testid="thread-filter-input"]') as HTMLInputElement | null)?.focus())
+}
+
+function openSearchResults() {
+  if (uiStore.isGlobalSearchActive) {
+    selectGlobalSearchResults()
+    return
+  }
+  toast.add({ severity: 'info', summary: 'No archive search', detail: 'Search with the scope set to Archive first.', life: 3000 })
+}
+
+usePanelCommands({
+  'thread.open': () => openPicker('open'),
+  'thread.suggestTitle': suggestTitleForTarget,
+  'thread.export': exportTargets,
+  'thread.delete': deleteTargets,
+  'thread.selectAll': selectAllThreads,
+  'thread.clearSelection': () => selection.clear(),
+  'thread.filterByName': () => focusFilter('name'),
+  'thread.filterByContent': () => focusFilter('content'),
+  'thread.filterByTag': () => openPicker('tag'),
+  'thread.filterByDate': () => { revealPanel(); showDateFilter.value = !showDateFilter.value },
+  'thread.clearFilters': clearAllFilters,
+  'thread.toggleTagBox': () => { revealPanel(); toggleTagBox() },
+  'thread.sortByName': () => { threadStore.sortBy = 'name' },
+  'thread.sortByRecent': () => { threadStore.sortBy = 'recent' },
+  'thread.sortBySize': () => { threadStore.sortBy = 'size' },
+  'view.showSearchResults': openSearchResults,
+})
+
 function onNewThreadRequest() {
+  revealPanel()
   showNewThreadInput.value = true
   void nextTick(() => {
     const input = document.querySelector(
@@ -884,6 +981,14 @@ onUnmounted(() => {
         <p>No threads yet</p>
       </div>
     </div>
+
+    <ItemPickerDialog
+      v-model:visible="showPicker"
+      :header="pickerMode === 'open' ? 'Open Thread' : 'Filter Threads by Tag'"
+      :submit-label="pickerMode === 'open' ? 'Open' : 'Toggle filter'"
+      :options="pickerOptions"
+      @submit="onPicked"
+    />
 
     <ContextMenu
       ref="threadContextMenu"

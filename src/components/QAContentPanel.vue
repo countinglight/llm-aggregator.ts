@@ -10,6 +10,7 @@ import Select from 'primevue/select'
 import QAMetadataBar from './QAMetadataBar.vue'
 import QAEditForm from './QAEditForm.vue'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import { usePanelCommands } from '../composables/usePanelCommands'
 
 const qaStore = useQAStore()
 const threadStore = useThreadStore()
@@ -252,6 +253,51 @@ async function generateAIMetadata() {
     generatingMetadata.value = false
   }
 }
+
+function info(summary: string, detail: string) {
+  toast.add({ severity: 'info', summary, detail, life: 3000 })
+}
+
+/** Menu clicks are not gated the way the buttons are, so explain a no-op. */
+function withPair(action: () => void) {
+  if (!pair.value) info('No Q&A selected', 'Select a Q&A first.')
+  else if (uiStore.isEditing) info('Finish editing first', 'Save or cancel the current edit.')
+  else action()
+}
+
+function withPairInThread(action: () => void) {
+  withPair(() => {
+    if (showMoveButtons.value) action()
+    else info('Not viewing a thread', 'Open a thread and select a Q&A in it first.')
+  })
+}
+
+/** The button sits beside the Q&A it merges; the menu does not, so confirm. */
+function confirmMergeWithNext() {
+  const next = nextPairId.value ? qaStore.pairs[nextPairId.value] : null
+  if (!pair.value || !next) {
+    info('Nothing to merge', 'This is the last Q&A in the thread.')
+    return
+  }
+  confirm.require({
+    message: `Merge "${next.title}" into "${pair.value.title}"? The two become one Q&A. This cannot be undone.`,
+    header: 'Confirm Merge',
+    icon: 'pi pi-exclamation-triangle',
+    rejectLabel: 'Cancel',
+    acceptLabel: 'Merge',
+    accept: () => void mergeWithNext(),
+  })
+}
+
+usePanelCommands({
+  'qa.suggest': () => withPair(startSuggestedEdit),
+  'qa.aiMetadata': () => withPair(() => void generateAIMetadata()),
+  'qa.moveUp': () => withPairInThread(() => void moveUp()),
+  'qa.moveDown': () => withPairInThread(() => void moveDown()),
+  'qa.moveToStart': () => withPairInThread(() => void moveToStart()),
+  'qa.moveToEnd': () => withPairInThread(() => void moveToEnd()),
+  'qa.mergeNext': () => withPairInThread(confirmMergeWithNext),
+})
 </script>
 
 <template>

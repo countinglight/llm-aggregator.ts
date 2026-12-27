@@ -4,8 +4,11 @@ import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import { useUIStore } from '../stores/uiStore'
+import { useToast } from 'primevue/usetoast'
+import { usePanelCommands } from '../composables/usePanelCommands'
 
 const uiStore = useUIStore()
+const appToast = useToast()
 
 // ─── State ────────────────────────────────────────────────────────────────────
 
@@ -50,7 +53,12 @@ const query = ref('')
 const output = ref('')
 const isLoading = ref(false)
 const errorMessage = ref('')
-const inputRef = ref<HTMLInputElement | null>(null)
+const inputRef = ref<InstanceType<typeof InputText> | null>(null)
+
+/** The ref is the PrimeVue component, which has no focus() of its own. */
+function focusInput() {
+  (inputRef.value as { $el?: HTMLElement } | null)?.$el?.focus()
+}
 
 // ─── Prompt history ───────────────────────────────────────────────────────────
 
@@ -89,7 +97,7 @@ function openHistory() {
 function selectHistory(entry: string) {
   query.value = entry
   showHistory.value = false
-  void nextTick(() => inputRef.value?.focus())
+  void nextTick(() => focusInput())
 }
 
 function deleteHistoryEntry(entry: string) {
@@ -169,7 +177,7 @@ onMounted(async () => {
 function open(mode: LensMode) {
   activeMode.value = mode
   isOpen.value = true
-  void nextTick(() => inputRef.value?.focus())
+  void nextTick(() => focusInput())
 }
 
 function toggle() {
@@ -186,7 +194,7 @@ function setMode(mode: LensMode) {
   errorMessage.value = ''
   showHistory.value = false
   historyItems.value = loadHistory(mode)
-  void nextTick(() => inputRef.value?.focus())
+  void nextTick(() => focusInput())
 }
 
 async function run() {
@@ -245,6 +253,43 @@ function handleKeydown(e: KeyboardEvent) {
     isOpen.value = false
   }
 }
+
+function showMode(mode: LensMode) {
+  if (isOpen.value) setMode(mode)
+  else open(mode)
+}
+
+function runOrFocus() {
+  if (!isOpen.value) open(activeMode.value)
+  if (query.value.trim()) void run()
+  else void nextTick(() => focusInput())
+}
+
+function withOutput(action: () => void) {
+  if (output.value) action()
+  else appToast.add({ severity: 'info', summary: 'No Lens result', detail: 'Run a Lens query first.', life: 3000 })
+}
+
+function showHistoryCommand() {
+  if (!isOpen.value) open(activeMode.value)
+  openHistory()
+  if (!showHistory.value) {
+    appToast.add({ severity: 'info', summary: 'No prompt history', detail: 'This Lens mode has no earlier prompts.', life: 3000 })
+  }
+}
+
+usePanelCommands({
+  'lens.brief': () => showMode('brief'),
+  'lens.priorArt': () => showMode('prior-art'),
+  'lens.steelman': () => showMode('steelman'),
+  'lens.gaps': () => showMode('question-seed'),
+  'lens.concept': () => showMode('concept-summary'),
+  'lens.run': runOrFocus,
+  'lens.history': showHistoryCommand,
+  'lens.copy': () => withOutput(() => void copyOutput()),
+  'lens.saveAsQA': () => withOutput(saveAsQA),
+  'lens.resetTokens': () => void resetTokenStats(),
+})
 
 // Expose open() so App.vue toolbar buttons can trigger specific modes
 defineExpose({ open, toggle })
