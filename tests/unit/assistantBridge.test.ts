@@ -200,6 +200,7 @@ describe('plugins', () => {
       serverFile,
       runtime: { command: '/Apps/LLM Aggregator', env: { ELECTRON_RUN_AS_NODE: '1' } },
       cli: async () => {},
+      findCodex: async () => ['codex'], // never the real one, nor the slow search for it
     }
   })
   const left = () => readdirSync(home).filter((name) => name !== 'built-server.js')
@@ -284,12 +285,12 @@ describe('plugins', () => {
   it("ChatGPT: installs and removes with ChatGPT's own command, in the right home", async () => {
     const calls: string[] = []
     const cli = async (program: string, args: string[], env?: Record<string, string>) => {
-      calls.push([program.split('/').pop(), ...args, env?.CODEX_HOME === join(home, '.codex')].join(' '))
+      calls.push([program, ...args, env?.CODEX_HOME === join(home, '.codex')].join(' '))
     }
     mkdirSync(join(home, '.codex'))
     expect(await connectChatgpt({ ...context, cli })).toContain('is installed in ChatGPT')
     mkdirSync(join(home, '.codex/plugins/cache/personal/llm-aggregator'), { recursive: true })
-    await disconnectAll(home, cli)
+    await disconnectAll(home, cli, context.findCodex)
     expect(calls).toEqual([
       'codex plugin add llm-aggregator@personal true',
       'codex plugin remove llm-aggregator@personal true',

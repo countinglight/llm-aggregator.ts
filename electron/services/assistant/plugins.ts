@@ -43,6 +43,8 @@ export interface PluginContext {
   serverFile: string
   runtime: ServerRuntime
   cli?: CliRunner
+  /** The copies of ChatGPT's command line to try, best first. */
+  findCodex?: () => Promise<string[]>
 }
 
 /** Clears `dir` and puts the server at `server/index.cjs`. */
@@ -212,9 +214,13 @@ export async function codexPrograms(
 }
 
 /** Runs the first copy of ChatGPT's command line that does the job. */
-async function runCodex(home: string, cli: CliRunner, args: string[]): Promise<void> {
+async function runCodex(
+  home: string,
+  { cli = runCli, findCodex = codexPrograms }: Pick<PluginContext, 'cli' | 'findCodex'>,
+  args: string[],
+): Promise<void> {
   let failure: unknown
-  for (const program of await codexPrograms()) {
+  for (const program of await findCodex()) {
     try {
       return await cli(program, args, { HOME: home, CODEX_HOME: join(home, '.codex') })
     } catch (error) {
@@ -231,7 +237,8 @@ export async function connectChatgpt({
   version,
   serverFile,
   runtime,
-  cli = runCli,
+  cli,
+  findCodex,
 }: PluginContext): Promise<string> {
   if (!existsSync(join(home, '.codex'))) {
     throw new Error(
@@ -274,7 +281,7 @@ export async function connectChatgpt({
   }
   replaceSharedFile(paths.marketplace, json({ ...marketplace, plugins: [...othersIn(marketplace), entry] }))
   try {
-    await runCodex(home, cli, ['plugin', 'add', chatgptPluginId(marketplace)])
+    await runCodex(home, { cli, findCodex }, ['plugin', 'add', chatgptPluginId(marketplace)])
     return `${APP_NAME} is installed in ChatGPT. Quit ChatGPT (Cmd+Q on a Mac), open it again and start a new chat.`
   } catch (error) {
     // No command line, or one too old for plugins: the person installs it in ChatGPT.
@@ -370,14 +377,18 @@ export interface Removal {
 }
 
 /** Removes what can be removed from here. */
-export async function disconnectAll(home: string, cli: CliRunner = runCli): Promise<Removal> {
+export async function disconnectAll(
+  home: string,
+  cli: CliRunner = runCli,
+  findCodex?: PluginContext['findCodex'],
+): Promise<Removal> {
   const removed: string[] = []
   const manual: string[] = []
   const paths = chatgptPaths(home)
   try {
     const marketplace = readMarketplace(paths.marketplace)
     if (marketplace && existsSync(join(home, '.codex', 'plugins', 'cache', String(marketplace.name), PLUGIN_NAME))) {
-      await runCodex(home, cli, ['plugin', 'remove', chatgptPluginId(marketplace)]).then(
+      await runCodex(home, { cli, findCodex }, ['plugin', 'remove', chatgptPluginId(marketplace)]).then(
         () => removed.push('the installed ChatGPT plugin'),
         () => manual.push(`remove ${APP_NAME} in ChatGPT > Plugins`),
       )
