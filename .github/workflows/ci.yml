@@ -1,9 +1,10 @@
 name: CI
 
+# Runs on master only, to save GitHub Actions minutes. Before that, run
+# `npm run check` on your own machine.
 on:
   push:
-    branches: [master, vlads-dev, release/1.x]
-  pull_request:
+    branches: [master]
 
 permissions:
   contents: read
