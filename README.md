@@ -538,7 +538,7 @@ Supported V2 release targets:
 The retained Linux packaging commands are best-effort development outputs and are outside this
 P0-B support commitment.
 
-The P0-B application runtime is Electron 43.2.0. At implementation time Electron 44 was still a
+The P0-B application runtime is Electron 43.10.1. At implementation time Electron 44 was still a
 prerelease and would also raise the macOS floor.
 
 ### Install and run
