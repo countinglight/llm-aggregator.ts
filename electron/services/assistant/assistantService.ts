@@ -19,9 +19,11 @@ import { AssistantBridge } from './bridge'
 import { assistantHome, CHOICE_FILENAME } from './files'
 import { writeAppInfo } from './launchState'
 import {
+  CLAUDE_EXTENSIONS_PAGE,
   connectChatgpt,
   connectGemini,
   disconnectAll,
+  offerClaudeExtension,
   writeClaudeExtension,
   type PluginContext,
   type ServerRuntime,
@@ -160,12 +162,7 @@ async function installPlugin(chatApp: ChatApp): Promise<string> {
   const context = pluginContext()
   if (chatApp === 'chatgpt') return connectChatgpt(context)
   if (chatApp === 'gemini') return connectGemini(context)
-  const file = writeClaudeExtension(context)
-  if (!(await shell.openPath(file))) {
-    return 'Claude Desktop should now ask to install "LLM Aggregator". Choose Install.'
-  }
-  shell.showItemInFolder(file) // nothing on this computer opens .mcpb files
-  return `Saved ${file}. In Claude Desktop, open Settings > Extensions and drag the file in.`
+  return offerClaudeExtension(writeClaudeExtension(context), shell)
 }
 
 /** Installs the plugin in one chat app and turns chat control on. */
@@ -186,7 +183,7 @@ export async function disconnectChatApps(): Promise<AssistantConnectResult> {
   try {
     const { manual } = await disconnectAll(assistantHome())
     const inApps =
-      'If you added it to Claude Desktop, remove it there too: Settings > Extensions.'
+      `If you added it to Claude Desktop, remove it there too: ${CLAUDE_EXTENSIONS_PAGE}.`
     return { ok: true, message: manual.length ? `${inApps} Also ${manual.join('; ')}.` : inApps }
   } catch (error) {
     debugError('assistant', 'disconnect failed:', error)

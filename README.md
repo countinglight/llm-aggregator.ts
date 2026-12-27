@@ -1025,12 +1025,14 @@ read your archive, save an answer from the chat, organize threads, and operate t
 
 Choose **Tools → Connect Chat Assistant** (also in the Command Palette):
 
-- **Claude Desktop**: Claude opens and asks to install the extension. Choose Install. If nothing
-  opens, the app shows the saved `.mcpb` file; drag it into Claude Desktop under Settings >
-  Extensions.
+- **Claude Desktop**: Claude opens and asks to install the extension. Choose Install, then start a new
+  chat. If Claude does not ask, open Settings > Desktop app in Claude Desktop and choose Manage next to
+  Extensions (some versions have Settings > Extensions instead). Drag `llm-aggregator.mcpb` onto that
+  page from the `.llm-aggregator` folder in your home folder and choose Install. If Extensions is
+  missing, your organization may have turned extensions off.
 - **ChatGPT desktop**: installed with ChatGPT's own command line. Quit ChatGPT (Cmd+Q on a Mac), open
-  it again and start a new chat. If the app says it could not install it, open Plugins in ChatGPT,
-  choose "Personal" and press + on LLM Aggregator.
+  it again and start a new chat. If the app says it could not install it, open Plugins in ChatGPT's
+  sidebar, choose "Personal" and press + on LLM Aggregator.
 - **Gemini CLI**: installed with Gemini's own command. Start Gemini CLI again afterwards.
 
 Adding a chat app also turns on **Let a chat app use LLM Aggregator** in the same dialog. It is off
@@ -1065,7 +1067,7 @@ you first.
 
 **Disconnect Chat Apps** in the same dialog turns the connection off and removes the ChatGPT plugin,
 the Gemini extension and the app's connection files. In Claude Desktop, remove the extension
-yourself under Settings > Extensions.
+yourself: Settings > Desktop app > Manage next to Extensions.
 
 If the app is already gone, run `npm run remove:assistant` in the source folder instead. It does the
 same and lists what it removed. Quit the app first if it is still open.

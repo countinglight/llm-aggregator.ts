@@ -6,7 +6,7 @@
  * lists and uninstalls like any other:
  *
  * - Claude Desktop: a Desktop Extension (.mcpb), opened by Claude, which asks
- *   to install it.
+ *   to install it. If Claude cannot be started, the person drags it in.
  * - ChatGPT desktop (and the Codex CLI): a plugin folder in `~/.codex/plugins`
  *   listed in the personal marketplace `~/.agents/plugins/marketplace.json`.
  *   ChatGPT's own command line installs it; without one, the person presses +
@@ -15,12 +15,13 @@
  *
  * Nothing edits a chat app's settings file.
  */
-import { execFile } from 'child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { execFile, spawn } from 'child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { basename, dirname, join } from 'path'
 import { strToU8, zipSync } from 'fflate'
 import { APP_NAME, assistantDir, CHOICE_FILENAME, PLUGIN_NAME, removeEmptyDirs, replaceSharedFile } from './files'
 import { appState, readAppInfo } from './launchState'
+import { debugError } from '../logger'
 
 const DESCRIPTION =
   'Search, read and organize your LLM Aggregator archive of saved Q&A pairs, control the app, and ask how it works.'
@@ -87,6 +88,62 @@ export function writeClaudeExtension({ home, version, serverFile }: PluginContex
   return file
 }
 
+/** Where Claude Desktop keeps its extensions. The menu has moved before. */
+export const CLAUDE_EXTENSIONS_PAGE =
+  'Settings > Desktop app > Manage next to Extensions (in some versions, Settings > Extensions)'
+
+export interface FileOpener {
+  /** Resolves to an error message, or '' when it worked. */
+  openPath: (file: string) => Promise<string>
+  showItemInFolder: (file: string) => void
+}
+
+/**
+ * Starts Claude Desktop on Windows with the extension, through the command its
+ * Store package adds. Resolves to an error message, or '' when it started.
+ */
+export function openWithClaudeOnWindows(file: string, localAppData = process.env.LOCALAPPDATA ?? ''): Promise<string> {
+  const command = join(localAppData, 'Microsoft', 'WindowsApps', 'claude-desktop.exe')
+  return new Promise((resolve) => {
+    // It may be Claude itself that starts here, so it must outlive this app.
+    const claude = spawn(command, [file], { detached: true, stdio: 'ignore' })
+    claude.once('error', (error) => resolve(error.message))
+    claude.once('spawn', () => {
+      claude.unref()
+      resolve('')
+    })
+  })
+}
+
+/**
+ * Hands the extension to Claude Desktop. On Windows the file is never just
+ * opened: Claude's Store package does not register `.mcpb`, so Windows would ask
+ * which app to use, or start whatever else claimed the type, and still report
+ * success. Where Claude cannot be started, the person gets the file and the steps.
+ */
+export async function offerClaudeExtension(
+  file: string,
+  opener: FileOpener,
+  platform: NodeJS.Platform = process.platform,
+  openOnWindows = openWithClaudeOnWindows,
+): Promise<string> {
+  const steps = (from: string) => [
+    `1. Open ${CLAUDE_EXTENSIONS_PAGE}.`,
+    `2. Drag ${basename(file)} there from ${from}.`,
+    '3. Choose Install, then start a new chat.',
+  ]
+  const error = await (platform === 'win32' ? openOnWindows(file) : opener.openPath(file))
+  if (!error) {
+    return [
+      `Claude Desktop should now ask to install "${APP_NAME}". Choose Install, then start a new chat.`,
+      'If it does not ask, in Claude Desktop:',
+      ...steps(dirname(file)),
+    ].join('\n')
+  }
+  opener.showItemInFolder(file)
+  return ['One step is left, in Claude Desktop:', ...steps(`the folder that just opened (${dirname(file)})`)].join('\n')
+}
+
 // ─── ChatGPT desktop ─────────────────────────────────────────────────────────
 
 export const chatgptPaths = (home: string) => ({
@@ -117,17 +174,55 @@ function readMarketplace(file: string): Marketplace | null {
 
 const othersIn = (marketplace: Marketplace) => (marketplace.plugins ?? []).filter((p) => p?.name !== PLUGIN_NAME)
 
-/**
- * ChatGPT's own command line, which installs plugins without a search through
- * its Plugins page. The desktop app carries a copy; elsewhere it may be on PATH.
- */
-const codexProgram = () =>
-  ['/Applications/ChatGPT.app', '/Applications/Codex.app']
-    .map((bundle) => `${bundle}/Contents/Resources/codex`)
-    .find((file) => existsSync(file)) ?? 'codex'
+const existing = (files: string[]) => files.filter((file) => existsSync(file))
 
-const runCodex = (home: string, cli: CliRunner, args: string[]) =>
-  cli(codexProgram(), args, { HOME: home, CODEX_HOME: join(home, '.codex') })
+/** Where Windows put the ChatGPT Store package, or '' without one. */
+const chatgptPackageDir = (): Promise<string> =>
+  new Promise((resolve) => {
+    const command = '(Get-AppxPackage OpenAI.Codex | Select-Object -Last 1).InstallLocation'
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', command],
+      { timeout: 20_000, windowsHide: true },
+      (error, stdout) => resolve(error ? '' : stdout.trim()),
+    )
+  })
+
+/**
+ * ChatGPT's own command line, best first. It installs plugins without a search
+ * through ChatGPT's Plugins page. The desktop app carries it but does not put it
+ * on PATH. On Windows it is in the Store package, where some computers refuse to
+ * start it, and ChatGPT also keeps copies, often older, in the person's app data.
+ */
+export async function codexPrograms(
+  platform = process.platform,
+  env = process.env,
+  packageDir = chatgptPackageDir,
+): Promise<string[]> {
+  if (platform !== 'win32') {
+    const apps = ['/Applications/ChatGPT.app', '/Applications/Codex.app']
+    return [...existing(apps.map((app) => `${app}/Contents/Resources/codex`)), 'codex']
+  }
+  const installed = await packageDir()
+  const openai = join(env.LOCALAPPDATA ?? '', 'OpenAI', 'Codex', 'bin')
+  const copies = existing(
+    existsSync(openai) ? readdirSync(openai).map((version) => join(openai, version, 'codex.exe')) : [],
+  ).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
+  return [...existing(installed ? [join(installed, 'app', 'resources', 'codex.exe')] : []), ...copies, 'codex']
+}
+
+/** Runs the first copy of ChatGPT's command line that does the job. */
+async function runCodex(home: string, cli: CliRunner, args: string[]): Promise<void> {
+  let failure: unknown
+  for (const program of await codexPrograms()) {
+    try {
+      return await cli(program, args, { HOME: home, CODEX_HOME: join(home, '.codex') })
+    } catch (error) {
+      failure ??= error // the best copy's reason says the most
+    }
+  }
+  throw failure
+}
 
 const chatgptPluginId = (marketplace: Marketplace) => `${PLUGIN_NAME}@${marketplace.name}`
 
@@ -181,9 +276,10 @@ export async function connectChatgpt({
   try {
     await runCodex(home, cli, ['plugin', 'add', chatgptPluginId(marketplace)])
     return `${APP_NAME} is installed in ChatGPT. Quit ChatGPT (Cmd+Q on a Mac), open it again and start a new chat.`
-  } catch {
+  } catch (error) {
     // No command line, or one too old for plugins: the person installs it in ChatGPT.
-    return `Quit ChatGPT and open it again, open Plugins, choose "Personal" and press + on ${APP_NAME}.`
+    debugError('assistant', 'installing the ChatGPT plugin failed:', error)
+    return `ChatGPT could not install it by itself. Quit ChatGPT and open it again, open Plugins in the sidebar, choose "Personal" and press + on ${APP_NAME}.`
   }
 }
 
@@ -216,7 +312,7 @@ class MissingProgram extends Error {}
 export const runCli: CliRunner = (program, args, env) => {
   const windows = process.platform === 'win32'
   const [file, fileArgs]: [string, string[]] = windows
-    ? [[program, ...args.map((arg) => `"${arg}"`)].join(' '), []]
+    ? [[/[\\/]/.test(program) ? `"${program}"` : program, ...args.map((arg) => `"${arg}"`)].join(' '), []]
     : [process.env.SHELL || '/bin/sh', ['-lc', '"$0" "$@"', program, ...args]]
   return new Promise((resolve, reject) => {
     execFile(file, fileArgs, { shell: windows, timeout: 120_000, env: { ...process.env, ...env } }, (error, stdout, stderr) => {

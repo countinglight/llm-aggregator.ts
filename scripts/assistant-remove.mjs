@@ -20,7 +20,7 @@ try {
   for (const item of removed) console.log(`Removed ${item}`)
   for (const item of manual) console.log(`Still to do by hand: ${item}`)
   if (removed.length + manual.length === 0) console.log('No LLM Aggregator plugin files were found here.')
-  console.log('If you added it to Claude Desktop, remove it there too: Settings > Extensions.')
+  console.log('If you added it to Claude Desktop, remove it there too: Settings > Desktop app > Manage next to Extensions.')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

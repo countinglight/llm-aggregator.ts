@@ -3,7 +3,7 @@
  * and the real chat server run over stdio against the real bridge.
  */
 import { spawn } from 'child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs'
 import { request } from 'http'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
@@ -14,9 +14,12 @@ import { AssistantBridge, bridgeInfoFile, savedCommandsFile } from '../../electr
 import { appState, MESSAGES, openApp, writeAppInfo } from '../../electron/services/assistant/launchState'
 import {
   chatgptPaths,
+  codexPrograms,
   connectChatgpt,
   connectGemini,
   disconnectAll,
+  offerClaudeExtension,
+  openWithClaudeOnWindows,
   removeWithoutApp,
   runCli,
   writeClaudeExtension,
@@ -237,6 +240,45 @@ describe('plugins', () => {
     expect((await disconnectAll(home)).manual).toEqual([])
     expect(readJson(paths.marketplace)).toEqual(theirs)
     expect(existsSync(paths.plugin)).toBe(false)
+  })
+
+  it('Claude: on Windows starts Claude itself, never the .mcpb file, which would ask for an app', async () => {
+    const calls: string[] = []
+    const opener = (error = '') => ({
+      openPath: async () => { calls.push('open'); return error },
+      showItemInFolder: () => { calls.push('show') },
+    })
+    const claude = (error = '') => async (file: string) => { calls.push(`claude ${file}`); return error }
+
+    expect(await offerClaudeExtension('/h/x.mcpb', opener(), 'win32', claude())).toContain('Choose Install')
+    expect(calls.splice(0)).toEqual(['claude /h/x.mcpb'])
+    const steps = await offerClaudeExtension('/h/x.mcpb', opener(), 'win32', claude('ENOENT'))
+    expect(calls.splice(0)).toEqual(['claude /h/x.mcpb', 'show'])
+    expect(steps).toContain('Manage next to Extensions')
+
+    expect(await offerClaudeExtension('/h/x.mcpb', opener(), 'darwin')).toContain('Choose Install')
+    expect(calls.splice(0)).toEqual(['open'])
+    expect(await offerClaudeExtension('/h/x.mcpb', opener('no app'), 'darwin')).toBe(steps)
+    expect(calls).toEqual(['open', 'show'])
+    // Without Claude's command the start fails quietly instead of throwing.
+    expect(await openWithClaudeOnWindows('/h/x.mcpb', home)).toContain('ENOENT')
+  })
+
+  it("ChatGPT: on Windows finds the package's own command line first, then the newest copy", async () => {
+    const env = { LOCALAPPDATA: home }
+    expect(await codexPrograms('win32', env, async () => '')).toEqual(['codex'])
+    const put = (time: number, ...parts: string[]) => {
+      const file = join(home, ...parts, 'codex.exe')
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, '')
+      utimesSync(file, time, time)
+      return file
+    }
+    const newer = put(2000, 'OpenAI', 'Codex', 'bin', 'aaa')
+    const older = put(1000, 'OpenAI', 'Codex', 'bin', 'bbb')
+    const packaged = put(500, 'Program Files', 'app', 'resources')
+    mkdirSync(join(home, 'OpenAI', 'Codex', 'bin', 'bin.staging-1'))
+    expect(await codexPrograms('win32', env, async () => join(home, 'Program Files'))).toEqual([packaged, newer, older, 'codex'])
   })
 
   it("ChatGPT: installs and removes with ChatGPT's own command, in the right home", async () => {

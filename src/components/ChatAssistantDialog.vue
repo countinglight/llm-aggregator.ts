@@ -89,6 +89,7 @@ const disconnect = () => run('disconnect', async () => {
       v-if="outcome"
       :severity="outcome.ok ? 'success' : 'error'"
       :closable="false"
+      class="outcome"
       data-testid="chat-assistant-outcome"
     >
       {{ outcome.message }}
@@ -173,6 +174,11 @@ h4 {
   gap: 8px;
   margin-bottom: 10px;
   font-size: 13px;
+}
+
+.outcome {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .hint {
