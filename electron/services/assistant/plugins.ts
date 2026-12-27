@@ -9,7 +9,8 @@
  *   to install it.
  * - ChatGPT desktop (and the Codex CLI): a plugin folder in `~/.codex/plugins`
  *   listed in the personal marketplace `~/.agents/plugins/marketplace.json`.
- *   The person presses + on it in ChatGPT > Plugins.
+ *   ChatGPT's own command line installs it; without one, the person presses +
+ *   on it in ChatGPT > Plugins.
  * - Gemini CLI: an extension, installed with Gemini's own command.
  *
  * Nothing edits a chat app's settings file.
@@ -32,7 +33,7 @@ export interface ServerRuntime {
   env: Record<string, string>
 }
 
-export type CliRunner = (program: string, args: string[]) => Promise<void>
+export type CliRunner = (program: string, args: string[], env?: Record<string, string>) => Promise<void>
 
 export interface PluginContext {
   home: string
@@ -93,6 +94,8 @@ export const chatgptPaths = (home: string) => ({
   marketplace: join(home, '.agents', 'plugins', 'marketplace.json'),
 })
 
+const CHATGPT_CATEGORY = 'Productivity'
+
 interface Marketplace {
   plugins?: Array<{ name?: string } | null>
   [key: string]: unknown
@@ -114,7 +117,27 @@ function readMarketplace(file: string): Marketplace | null {
 
 const othersIn = (marketplace: Marketplace) => (marketplace.plugins ?? []).filter((p) => p?.name !== PLUGIN_NAME)
 
-export function connectChatgpt({ home, version, serverFile, runtime }: PluginContext): string {
+/**
+ * ChatGPT's own command line, which installs plugins without a search through
+ * its Plugins page. The desktop app carries a copy; elsewhere it may be on PATH.
+ */
+const codexProgram = () =>
+  ['/Applications/ChatGPT.app', '/Applications/Codex.app']
+    .map((bundle) => `${bundle}/Contents/Resources/codex`)
+    .find((file) => existsSync(file)) ?? 'codex'
+
+const runCodex = (home: string, cli: CliRunner, args: string[]) =>
+  cli(codexProgram(), args, { HOME: home, CODEX_HOME: join(home, '.codex') })
+
+const chatgptPluginId = (marketplace: Marketplace) => `${PLUGIN_NAME}@${marketplace.name}`
+
+export async function connectChatgpt({
+  home,
+  version,
+  serverFile,
+  runtime,
+  cli = runCli,
+}: PluginContext): Promise<string> {
   if (!existsSync(join(home, '.codex'))) {
     throw new Error(
       'ChatGPT desktop does not seem to be set up here (no ~/.codex folder). Open ChatGPT desktop once, then try again.',
@@ -124,27 +147,26 @@ export function connectChatgpt({ home, version, serverFile, runtime }: PluginCon
   const marketplace = readMarketplace(paths.marketplace) ?? { ...NEW_MARKETPLACE } // refuses before writing anything
 
   freshPluginDir(paths.plugin, serverFile)
+  // The older of the two layouts ChatGPT reads. In the newer one (`plugin.json` and
+  // `mcp.json` at the top) it drops a server whose command is a full path, without
+  // an error, and this app's own binary can only be named that way.
+  mkdirSync(join(paths.plugin, '.codex-plugin'))
   writeFileSync(
-    join(paths.plugin, 'plugin.json'),
+    join(paths.plugin, '.codex-plugin', 'plugin.json'),
     json({
-      $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
       name: PLUGIN_NAME,
       version,
       description: DESCRIPTION,
+      mcpServers: './.mcp.json',
+      interface: { displayName: APP_NAME, shortDescription: DESCRIPTION, category: CHATGPT_CATEGORY },
     }),
   )
   writeFileSync(
-    join(paths.plugin, 'mcp.json'),
+    join(paths.plugin, '.mcp.json'),
     json({
-      $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
       mcpServers: {
-        [PLUGIN_NAME]: {
-          type: 'stdio',
-          command: runtime.command,
-          args: ['${PLUGIN_ROOT}/server/index.cjs'],
-          cwd: '${PLUGIN_ROOT}',
-          env: runtime.env,
-        },
+        // `cwd` is relative to the installed plugin; no variables work here.
+        [PLUGIN_NAME]: { command: runtime.command, args: ['./server/index.cjs'], cwd: '.', env: runtime.env },
       },
     }),
   )
@@ -153,10 +175,16 @@ export function connectChatgpt({ home, version, serverFile, runtime }: PluginCon
     // Relative to the marketplace root, which for the personal one is home.
     source: { source: 'local', path: `./.codex/plugins/${PLUGIN_NAME}` },
     policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' },
-    category: 'Productivity',
+    category: CHATGPT_CATEGORY,
   }
   replaceSharedFile(paths.marketplace, json({ ...marketplace, plugins: [...othersIn(marketplace), entry] }))
-  return `Quit ChatGPT and open it again, open Plugins, choose "Personal plugins" and press + on ${APP_NAME}.`
+  try {
+    await runCodex(home, cli, ['plugin', 'add', chatgptPluginId(marketplace)])
+    return `${APP_NAME} is installed in ChatGPT. Quit ChatGPT (Cmd+Q on a Mac), open it again and start a new chat.`
+  } catch {
+    // No command line, or one too old for plugins: the person installs it in ChatGPT.
+    return `Quit ChatGPT and open it again, open Plugins, choose "Personal" and press + on ${APP_NAME}.`
+  }
 }
 
 /** Takes our entry out; deletes the file if nothing but what we wrote is left. */
@@ -185,13 +213,13 @@ class MissingProgram extends Error {}
  * finds tools installed with npm or Homebrew. On Windows npm tools are `.cmd`
  * files, which need a shell, so arguments are quoted here.
  */
-export const runCli: CliRunner = (program, args) => {
+export const runCli: CliRunner = (program, args, env) => {
   const windows = process.platform === 'win32'
   const [file, fileArgs]: [string, string[]] = windows
     ? [[program, ...args.map((arg) => `"${arg}"`)].join(' '), []]
-    : [process.env.SHELL || '/bin/sh', ['-lc', `${program} "$@"`, program, ...args]]
+    : [process.env.SHELL || '/bin/sh', ['-lc', '"$0" "$@"', program, ...args]]
   return new Promise((resolve, reject) => {
-    execFile(file, fileArgs, { shell: windows, timeout: 120_000 }, (error, stdout, stderr) => {
+    execFile(file, fileArgs, { shell: windows, timeout: 120_000, env: { ...process.env, ...env } }, (error, stdout, stderr) => {
       if (!error) return resolve()
       const output = `${stdout}${stderr}`.trim()
       const missing = error.code === 'ENOENT' || error.code === 127 || /not found|not recognized/i.test(output)
@@ -251,6 +279,13 @@ export async function disconnectAll(home: string, cli: CliRunner = runCli): Prom
   const manual: string[] = []
   const paths = chatgptPaths(home)
   try {
+    const marketplace = readMarketplace(paths.marketplace)
+    if (marketplace && existsSync(join(home, '.codex', 'plugins', 'cache', String(marketplace.name), PLUGIN_NAME))) {
+      await runCodex(home, cli, ['plugin', 'remove', chatgptPluginId(marketplace)]).then(
+        () => removed.push('the installed ChatGPT plugin'),
+        () => manual.push(`remove ${APP_NAME} in ChatGPT > Plugins`),
+      )
+    }
     if (removeFromMarketplace(paths.marketplace)) removed.push(`the entry in ${paths.marketplace}`)
   } catch {
     manual.push(`remove the ${PLUGIN_NAME} entry from ${paths.marketplace}`)

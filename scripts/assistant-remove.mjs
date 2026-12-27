@@ -20,9 +20,7 @@ try {
   for (const item of removed) console.log(`Removed ${item}`)
   for (const item of manual) console.log(`Still to do by hand: ${item}`)
   if (removed.length + manual.length === 0) console.log('No LLM Aggregator plugin files were found here.')
-  console.log(
-    'Plugins already installed are removed in each chat app: Claude > Settings > Extensions, ChatGPT > Plugins.',
-  )
+  console.log('If you added it to Claude Desktop, remove it there too: Settings > Extensions.')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

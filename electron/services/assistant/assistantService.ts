@@ -186,7 +186,7 @@ export async function disconnectChatApps(): Promise<AssistantConnectResult> {
   try {
     const { manual } = await disconnectAll(assistantHome())
     const inApps =
-      'To finish, remove the plugin in the chat app: Claude > Settings > Extensions, or ChatGPT > Plugins.'
+      'If you added it to Claude Desktop, remove it there too: Settings > Extensions.'
     return { ok: true, message: manual.length ? `${inApps} Also ${manual.join('; ')}.` : inApps }
   } catch (error) {
     debugError('assistant', 'disconnect failed:', error)

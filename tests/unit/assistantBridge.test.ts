@@ -180,6 +180,7 @@ describe('being started as the chat server', () => {
     const windows = 'C:\\Users\\me\\.codex\\plugins\\llm-aggregator\\server\\index.cjs'
     expect(requestedChatServer(['app.exe', windows])).toBe(windows)
     expect(requestedChatServer(['app', '/h/plugins/cache/llm-aggregator/2.3.0/server/index.cjs'])).toBeDefined()
+    expect(requestedChatServer(['app', './server/index.cjs'], '/h/plugins/cache/personal/llm-aggregator/2.3.0')).toBeDefined()
     expect(requestedChatServer(['app', '/h/other/server/index.cjs'])).toBeUndefined()
     expect(requestedChatServer(['app', '--flag', '/h/llm-aggregator/dist-electron'])).toBeUndefined()
   })
@@ -208,8 +209,8 @@ describe('plugins', () => {
     })
   })
 
-  it('ChatGPT: writes nothing when ChatGPT is not set up', () => {
-    expect(() => connectChatgpt(context)).toThrow('does not seem to be set up')
+  it('ChatGPT: writes nothing when ChatGPT is not set up', async () => {
+    await expect(connectChatgpt(context)).rejects.toThrow('does not seem to be set up')
     expect(left()).toEqual([])
   })
 
@@ -218,12 +219,18 @@ describe('plugins', () => {
     const theirs = { name: 'mine', plugins: [{ name: 'other', source: './x' }] }
     mkdirSync(join(home, '.codex'))
     write(paths.marketplace, JSON.stringify(theirs))
-    connectChatgpt(context)
-    connectChatgpt(context) // again, as an update would
+    await connectChatgpt(context)
+    await connectChatgpt(context) // again, as an update would
     expect(readJson(paths.marketplace).plugins.map((p: any) => p.name)).toEqual(['other', 'llm-aggregator'])
-    expect(readJson(join(paths.plugin, 'mcp.json')).mcpServers['llm-aggregator']).toMatchObject({
+    // Exactly this layout: ChatGPT drops the server from the newer one without an error.
+    expect(readdirSync(paths.plugin).sort()).toEqual(['.codex-plugin', '.mcp.json', 'server'])
+    expect(readJson(join(paths.plugin, '.codex-plugin/plugin.json'))).toMatchObject({
+      name: 'llm-aggregator', version: '1.2.3', mcpServers: './.mcp.json',
+    })
+    expect(readJson(join(paths.plugin, '.mcp.json')).mcpServers['llm-aggregator']).toEqual({
       command: '/Apps/LLM Aggregator',
-      args: ['${PLUGIN_ROOT}/server/index.cjs'],
+      args: ['./server/index.cjs'],
+      cwd: '.',
       env: { ELECTRON_RUN_AS_NODE: '1' },
     })
     expect(existsSync(join(paths.plugin, 'server/index.cjs'))).toBe(true)
@@ -232,15 +239,32 @@ describe('plugins', () => {
     expect(existsSync(paths.plugin)).toBe(false)
   })
 
+  it("ChatGPT: installs and removes with ChatGPT's own command, in the right home", async () => {
+    const calls: string[] = []
+    const cli = async (program: string, args: string[], env?: Record<string, string>) => {
+      calls.push([program.split('/').pop(), ...args, env?.CODEX_HOME === join(home, '.codex')].join(' '))
+    }
+    mkdirSync(join(home, '.codex'))
+    expect(await connectChatgpt({ ...context, cli })).toContain('is installed in ChatGPT')
+    mkdirSync(join(home, '.codex/plugins/cache/personal/llm-aggregator'), { recursive: true })
+    await disconnectAll(home, cli)
+    expect(calls).toEqual([
+      'codex plugin add llm-aggregator@personal true',
+      'codex plugin remove llm-aggregator@personal true',
+    ])
+    const failing = async () => { throw new Error('codex is not installed') }
+    expect(await connectChatgpt({ ...context, cli: failing })).toContain('press +')
+  })
+
   it('ChatGPT: a marketplace it made goes again; one it cannot read is left alone', async () => {
     const paths = chatgptPaths(home)
     mkdirSync(join(home, '.codex'))
-    connectChatgpt(context)
+    await connectChatgpt(context)
     await disconnectAll(home)
     expect(left()).toEqual(['.codex'])
 
     write(paths.marketplace, '// mine\n{}')
-    expect(() => connectChatgpt(context)).toThrow('not plain JSON')
+    await expect(connectChatgpt(context)).rejects.toThrow('not plain JSON')
     expect(readFileSync(paths.marketplace, 'utf8')).toBe('// mine\n{}')
     expect(existsSync(paths.plugin)).toBe(false)
   })
@@ -275,7 +299,7 @@ describe('plugins', () => {
     const info = { command: process.execPath, args: [], enabled: true, choiceFile }
     mkdirSync(join(home, '.codex'))
     write(choiceFile, '{"enabled":true}')
-    connectChatgpt(context)
+    await connectChatgpt(context)
     writeClaudeExtension(context)
 
     writeAppInfo(home, { ...info, pid: process.pid })
