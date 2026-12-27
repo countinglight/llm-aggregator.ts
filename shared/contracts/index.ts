@@ -136,6 +136,7 @@ export const channelArgs = {
   [CH.duplicatesDelete]: z.tuple([DuplicateCleanupRequestSchema]),
 
   // Chat assistant
+  [CH.appAbout]: noArgs,
   [CH.assistantReady]: noArgs,
   [CH.assistantStatus]: noArgs,
   [CH.assistantSetEnabled]: z.tuple([z.boolean()]),

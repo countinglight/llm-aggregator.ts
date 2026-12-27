@@ -3,7 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import electron from 'vite-plugin-electron'
 import renderer from 'vite-plugin-electron-renderer'
 import { resolve } from 'path'
-import { userManualPlugin } from './electron/services/assistant/manual'
+import { userManualPlugin } from './shared/assistant/manual'
 import { fileURLToPath } from 'url'
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
@@ -42,6 +42,8 @@ function manualChunks(id: string): string | undefined {
   return 'vendor'
 }
 
+const define = { __BUILD_DATE__: JSON.stringify(new Date().toISOString()) }
+
 export default defineConfig({
   build: {
     rollupOptions: {
@@ -50,10 +52,12 @@ export default defineConfig({
   },
   plugins: [
     vue(),
+    userManualPlugin(),
     electron([
       {
         entry: 'electron/main.ts',
         vite: {
+            define,
           build: {
             outDir: 'dist-electron',
             rollupOptions: {

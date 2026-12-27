@@ -1,7 +1,7 @@
 /** Chat assistant: command registry, MCP protocol handler, help pages and search. */
 import { describe, expect, it } from 'vitest'
-import { guides } from '../../electron/services/assistant/guides'
-import { readmeChapters } from '../../electron/services/assistant/manual'
+import { guides } from '../../shared/assistant/guides'
+import { readmeChapters } from '../../shared/assistant/manual'
 import { searchDocs } from '../../shared/assistant/docsSearch'
 import { McpHandler, type McpBackend } from '../../shared/assistant/mcp'
 import { CommandRegistry } from '../../shared/assistant/registry'
@@ -104,6 +104,7 @@ describe('help pages', () => {
     const ids = guides.map((g) => g.id)
     expect(ids).toEqual([
       'chat-assistant-guide',
+      'quick-start',
       'interface',
       'what-this-project-does',
       'design-goals',

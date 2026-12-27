@@ -22,7 +22,7 @@ import {
   writeClaudeExtension,
   type PluginContext,
 } from '../../electron/services/assistant/plugins'
-import { userManualPlugin } from '../../electron/services/assistant/manual'
+import { userManualPlugin } from '../../shared/assistant/manual'
 import { requestedChatServer } from '../../electron/services/assistant/serverFallback'
 import type { AssistantRequest } from '../../shared/assistant/types'
 

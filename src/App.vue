@@ -21,6 +21,8 @@ import SharedLinkImportDialog from './components/SharedLinkImportDialog.vue'
 import BulkImportDialog from './components/BulkImportDialog.vue'
 import ArchiveResetDialog from './components/ArchiveResetDialog.vue'
 import ChatAssistantDialog from './components/ChatAssistantDialog.vue'
+import HelpDialog from './components/HelpDialog.vue'
+import AboutDialog from './components/AboutDialog.vue'
 import { startAssistantBridge } from './assistant/bridge'
 import { createAssistantCommands } from './assistant/commands'
 import { useThreadStore } from './stores/threadStore'
@@ -29,7 +31,7 @@ import { useUIStore } from './stores/uiStore'
 import { useTagStore } from './stores/tagStore'
 import { debugError, debugLog } from './utils/logger'
 import { commitParsedFileImport } from './utils/fileImportCommit'
-import { acceleratorRows, hintFor, styleForPlatform } from '../shared/accelerators'
+import { hintFor, styleForPlatform } from '../shared/accelerators'
 import type {
   ImportResult,
   SharedImportResult,
@@ -54,7 +56,9 @@ const generatingEmbeddings = ref(false)
 const insightsPanelRef = ref<InstanceType<typeof InsightsPanel> | null>(null)
 const lensEnabled = ref(false)
 const showCommandPalette = ref(false)
-const showShortcutsHelp = ref(false)
+/** The help page on show; null while the Help window is closed. */
+const helpPage = ref<string | null>(null)
+const showAbout = ref(false)
 const commandQuery = ref('')
 const isLoading = ref(true)
 const showImportSummary = ref(false)
@@ -79,9 +83,6 @@ let disposeProgressListener: (() => void) | null = null
 const isMacPlatform = /Mac|iPhone|iPad|iPod/.test(navigator.platform)
 const chordStyle = styleForPlatform(isMacPlatform)
 const modKeyLabel = isMacPlatform ? 'Cmd' : 'Ctrl'
-
-/** Shortcut rows for the in-app help dialog, rendered for this platform. */
-const shortcutRows = acceleratorRows(chordStyle)
 
 // ─── Central command registry ───────────────────────────────────────────────
 // Single source of truth for every end-user action. Both the command palette
@@ -190,7 +191,9 @@ const appCommands: AppCommand[] = [
   cmd('tools.resetArchive', 'Reset Archive (Clear Everything)', () => { showArchiveReset.value = true }),
   cmd('app.settings', 'Open Settings', openSettings),
   cmd('app.commandPalette', 'Open Command Palette', openCommandPalette),
+  cmd('app.help', 'LLM Aggregator Help', () => { helpPage.value = 'quick-start' }),
   cmd('app.shortcuts', 'Keyboard Shortcuts', openShortcutsHelp),
+  cmd('app.about', 'About LLM Aggregator', () => { showAbout.value = true }),
 ]
 
 const isLensCommand = (id: string) => id === 'view.lens' || id.startsWith('lens.')
@@ -345,7 +348,7 @@ async function generateAllEmbeddings() {
 }
 
 function openShortcutsHelp() {
-  showShortcutsHelp.value = true
+  helpPage.value = 'keyboard-shortcuts'
 }
 
 function openCommandPalette() {
@@ -360,8 +363,10 @@ function openCommandPalette() {
 function closeOverlays() {
   if (showCommandPalette.value) {
     showCommandPalette.value = false
-  } else if (showShortcutsHelp.value) {
-    showShortcutsHelp.value = false
+  } else if (showAbout.value) {
+    showAbout.value = false
+  } else if (helpPage.value) {
+    helpPage.value = null
   } else if (showSettings.value) {
     showSettings.value = false
   } else {
@@ -769,6 +774,8 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   }
 
   if (isInputTarget(target)) return
+  // Keys must not act on the archive behind these windows.
+  if (helpPage.value || showAbout.value) return
 
   // @accel search.focus — Ctrl/Cmd+F, or bare /
   if ((isMod && key === 'f') || (!event.shiftKey && !isMod && !event.altKey && event.key === '/')) {
@@ -928,32 +935,15 @@ function handleGlobalKeydown(event: KeyboardEvent) {
       </div>
     </div>
   </div>
-  <div
-    v-if="showShortcutsHelp"
-    class="overlay"
-    @click.self="showShortcutsHelp = false"
-  >
-    <div class="shortcuts-dialog">
-      <h3>Keyboard Shortcuts</h3>
-      <!-- Rows come from shared/accelerators.ts so this list cannot drift from
-           the handler, the menu, or the README (issue #8). -->
-      <table>
-        <tbody>
-          <tr
-            v-for="row in shortcutRows"
-            :key="row.keys + row.description"
-          >
-            <td>{{ row.keys }}</td>
-            <td>{{ row.description }}</td>
-            <td class="shortcut-context">
-              {{ row.context }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-  
+  <HelpDialog
+    v-if="helpPage"
+    v-model:page="helpPage"
+  />
+  <AboutDialog
+    v-if="showAbout"
+    @close="showAbout = false"
+  />
+
   <!-- Import summary dialog -->
   <Dialog
     v-model:visible="showImportSummary"
@@ -1329,45 +1319,6 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   color: var(--text-color-secondary);
   font-size: 12px;
   margin: 8px;
-}
-
-.shortcuts-dialog {
-  width: 620px;
-  max-width: 92vw;
-  background: var(--surface-card);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-  padding: 18px;
-}
-
-.shortcuts-dialog h3 {
-  margin: 0 0 12px;
-}
-
-.shortcuts-dialog table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.shortcuts-dialog td {
-  border-top: 1px solid var(--border-color);
-  padding: 8px 0;
-  font-size: 13px;
-}
-
-.shortcuts-dialog td:first-child {
-  width: 32%;
-  color: var(--text-color-secondary);
-  white-space: nowrap;
-}
-
-/* Third column: where the binding is live, e.g. "Q&A selected". */
-.shortcuts-dialog .shortcut-context {
-  width: 24%;
-  text-align: right;
-  color: var(--text-color-secondary);
-  font-size: 12px;
-  white-space: nowrap;
 }
 
 :deep(.p-splitter) {
