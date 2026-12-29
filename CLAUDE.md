@@ -220,6 +220,10 @@ returned `SharedImportResult`, mirroring the file-import flow.
 - **Claude** — JSON from `claude.ai/api/chat_snapshots/<id>` (`chat_messages[]`, ordered by `index`).
   The endpoint 403s without a browser `User-Agent`; `fetchJson` already sends one.
 - **ChatGPT** — JSON from `chatgpt.com/backend-api/share/<id>` (walks the `mapping` tree).
+- **Codex** (`chatgpt.com/s/cx_<32 hex>`, also the ChatGPT desktop app) — JSON from
+  `chatgpt.com/backend-api/wham/shared_threads/<id>` (`turns[].items[]`; no ids, times or model).
+  `codexParser.ts` keeps final answers, drops `commentary` and reasoning, and lists changed files
+  without diffs. The endpoint answers 404 for a restricted share as well as a deleted one.
 - **Copilot** — JSON from `copilot.microsoft.com/c/api/conversations/shares/<id>` (sorted by `createdAt`).
 - **Gemini** — no server JSON; rendered in a hidden `BrowserWindow` and extracted from the DOM.
 

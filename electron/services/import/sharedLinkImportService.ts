@@ -7,10 +7,11 @@
  * creates the QA pairs + thread (mirroring the existing file-import flow).
  */
 
-import { classifyShareUrl, PROVIDER_LABEL } from './providerDetection'
+import { classifyShareUrl, PROVIDER_LABEL, type ProviderMatch } from './providerDetection'
 import { fetchJson, renderGemini, RemoteTransportError } from './conversationFetcher'
 import { redactUrl } from './remoteUrlPolicy'
 import { parseChatGPT } from './parsers/chatgptParser'
+import { codexShareEndpoint, parseCodexShare } from './parsers/codexParser'
 import { parseCopilot } from './parsers/copilotParser'
 import { parseGemini } from './parsers/geminiParser'
 import { parseClaude } from './parsers/claudeParser'
@@ -48,19 +49,20 @@ export async function importSharedLink(rawUrl: string): Promise<SharedImportResu
       'invalid-payload',
       'Unrecognized share link. Supported links look like:\n' +
         '• https://chatgpt.com/share/…\n' +
+        '• https://chatgpt.com/s/cx_… (Codex)\n' +
         '• https://gemini.google.com/share/… or https://share.gemini.google/…\n' +
         '• https://copilot.microsoft.com/shares/…\n' +
         '• https://claude.ai/share/…',
     )
   }
 
-  const { provider, shareId } = classified.match
+  const { provider } = classified.match
   // Redact: never log the share token (INV-OBS).
   debugLog('sharedLinkImport', 'importing', { provider, url: redactUrl(rawUrl) })
 
   let convo: ParsedConversation
   try {
-    convo = await fetchAndParse(provider, shareId, rawUrl)
+    convo = await fetchAndParse(classified.match, rawUrl)
   } catch (err) {
     if (err instanceof RemoteTransportError) throw transportToIpcError(err)
     throw err
@@ -69,13 +71,33 @@ export async function importSharedLink(rawUrl: string): Promise<SharedImportResu
   return finalizeImport(convo, provider)
 }
 
-async function fetchAndParse(
-  provider: ParsedConversation['provider'],
-  shareId: string,
-  rawUrl: string,
-): Promise<ParsedConversation> {
+/** Codex answers 404 both for a deleted share and for one that needs a sign-in, so say both. */
+async function fetchCodexShare(shareId: string): Promise<unknown> {
+  try {
+    return await fetchJson(codexShareEndpoint(shareId))
+  } catch (err) {
+    if (err instanceof RemoteTransportError && [401, 403, 404].includes(err.httpStatus ?? 0)) {
+      throw ipcError(
+        'not-found',
+        'ChatGPT does not make this Codex chat available without signing in. It was deleted, or it is ' +
+          'shared only with certain people. Open the link in a private browser window to check: if the chat ' +
+          'does not show there, share it again so that anyone with the link can view it.',
+      )
+    }
+    throw err
+  }
+}
+
+async function fetchAndParse(match: ProviderMatch, rawUrl: string): Promise<ParsedConversation> {
+  const { provider, shareId } = match
   let convo: ParsedConversation
-  if (provider === 'chatgpt') {
+  if (match.variant === 'codex') {
+    const json = await fetchCodexShare(shareId)
+    debugLog('sharedLinkImport', 'codex payload summary', {
+      topLevelKeys: typeof json === 'object' && json !== null ? Object.keys(json as Record<string, unknown>) : [],
+    })
+    convo = parseCodexShare(json, rawUrl.trim(), shareId)
+  } else if (provider === 'chatgpt') {
     const json = await fetchJson(`https://chatgpt.com/backend-api/share/${shareId}`)
     debugLog('sharedLinkImport', 'chatgpt payload summary', {
       topLevelKeys: typeof json === 'object' && json !== null ? Object.keys(json as Record<string, unknown>) : [],

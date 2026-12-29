@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import { detectProvider, normalizeTag, classifyShareUrl } from '../../electron/services/import/providerDetection'
 import { parseChatGPT } from '../../electron/services/import/parsers/chatgptParser'
+import { parseCodexShare } from '../../electron/services/import/parsers/codexParser'
 import { parseCopilot } from '../../electron/services/import/parsers/copilotParser'
 import { parseGemini } from '../../electron/services/import/parsers/geminiParser'
 import { parseClaude } from '../../electron/services/import/parsers/claudeParser'
@@ -417,5 +418,78 @@ describe('buildResult', () => {
     const result = buildResult(convo({ provider: 'copilot', model: '' }))
     expect(result.model).toBe('Copilot')
     expect(result.tags).toEqual(['copilot'])
+  })
+})
+
+describe('Codex shared chats', () => {
+  const id = 'cx_0123456789abcdef0123456789abcdef'
+  const url = `https://chatgpt.com/s/${id}`
+
+  it('detects the link and leaves other /s/ links unsupported', () => {
+    expect(detectProvider(`${url}?x=1`)).toEqual({ provider: 'chatgpt', shareId: id, variant: 'codex' })
+    expect(detectProvider('https://chatgpt.com/s/t_0123456789abcdef')).toBeNull()
+    expect(detectProvider('https://chatgpt.com/s/cx_123')).toBeNull()
+  })
+
+  // Shape taken from a real public share; text shortened.
+  const payload = {
+    title: 'Improve the visuals',
+    version: 1,
+    assets: { 'asset-1': { height: 10, width: 10 } },
+    turns: [
+      {
+        items: [
+          {
+            type: 'userMessage',
+            content: [
+              { type: 'text', text: '# Files mentioned:\n\na.ts\n\n## My request for Codex:\nImprove it' },
+              { type: 'image', url: 'codex:shared-asset/asset-1' },
+            ],
+          },
+          { type: 'agentMessage', text: 'Looking at the project.', phase: 'commentary' },
+          { type: 'reasoning', summary: '**Planning**' },
+          { type: 'fileChange', status: 'completed', changes: [{ path: 'src/a.ts', diff: '-a\n+b' }] },
+          { type: 'agentMessage', text: 'Done, see :codex-file-citation{path="src/a.ts"}.' },
+        ],
+      },
+      {
+        items: [
+          { type: 'userMessage', content: [{ type: 'text', text: 'And now?' }] },
+          { type: 'agentMessage', text: 'Still working.', phase: 'commentary' },
+          { type: 'hologram' },
+        ],
+      },
+    ],
+  }
+
+  it('keeps questions, final answers, images and file names', () => {
+    const result = buildResult(parseCodexShare(payload, url, id))
+    expect(result.threadName).toBe('Improve the visuals')
+    expect(result.tags).toEqual(['chatgpt', 'codex'])
+    expect(result.items).toHaveLength(2)
+    expect(result.items[0].data.question).toBe(
+      `Improve it\n\n![Attached image](https://chatgpt.com/backend-api/wham/shared_threads/${id}/assets/asset-1)`,
+    )
+    expect(result.items[0].data.answer).toBe('Done, see `src/a.ts`.\n\n**Files changed:**\n\n- `src/a.ts`')
+    expect(result.items[0].originId).toBe(`chatgpt:${id}:0-0`)
+  })
+
+  it('uses progress notes when a turn has no final answer, and reports unknown content', () => {
+    const convo = parseCodexShare(payload, url, id)
+    expect(convo.messages.at(-1)?.text).toBe('Still working.')
+    expect(convo.warnings.join(' ')).toContain('hologram')
+    expect(convo.warnings.join(' ')).toContain('without the diffs')
+  })
+
+  it('turns the omission notice into a warning, not a Q&A', () => {
+    const notice = { items: [{ type: 'agentMessage', text: '[codex-shared-snapshot-omissions-v1]: #\n\nSome omitted' }] }
+    const convo = parseCodexShare({ version: 2, turns: [notice, payload.turns[1]] }, url, id)
+    expect(convo.messages[0].role).toBe('user')
+    expect(convo.warnings.join(' ')).toContain('too large')
+  })
+
+  it('returns no messages for an unrecognized payload', () => {
+    expect(parseCodexShare({ detail: 'x' }, url, id).messages).toEqual([])
+    expect(parseCodexShare(null, url, id).messages).toEqual([])
   })
 })

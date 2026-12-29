@@ -42,12 +42,14 @@ provider and — where the provider reports it — the model.
 |----------|-----------------|
 | Claude | `https://claude.ai/share/…` |
 | ChatGPT | `https://chatgpt.com/share/…` |
+| Codex | `https://chatgpt.com/s/cx_…` |
 | Gemini | `https://share.gemini.google/…` |
 | Copilot | `https://copilot.microsoft.com/shares/…` |
 
 Only **public** links work — the app cannot sign in as you, so private, expired, or deleted
 conversations will fail. Gemini links take a few seconds longer, because that page has to be
-rendered before it can be read.
+rendered before it can be read. Codex imports keep questions, final answers, and the names of changed
+files; progress notes and diffs are left out.
 
 Read the import summary before closing it. It reports the thread name, the tags applied, and any
 warnings — for example, that no title was found and the thread needs renaming, or that a Claude

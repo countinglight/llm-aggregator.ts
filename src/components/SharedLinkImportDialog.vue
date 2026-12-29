@@ -44,7 +44,7 @@ const itemWarnings = computed(() => {
 })
 
 const providerHint =
-  'claude.ai/share/…, chatgpt.com/share/…, share.gemini.google/…, or copilot.microsoft.com/shares/…'
+  'claude.ai/share/…, chatgpt.com/share/…, chatgpt.com/s/cx_… (Codex), share.gemini.google/…, or copilot.microsoft.com/shares/…'
 
 function submit() {
   if (!canSubmit.value) return

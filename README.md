@@ -292,6 +292,7 @@ palette or the Import menu) and paste a URL of one of these forms:
 
 - `https://claude.ai/share/…`
 - `https://chatgpt.com/share/…`
+- `https://chatgpt.com/s/cx_…` (a chat shared from Codex or the ChatGPT desktop app)
 - `https://share.gemini.google/…` (current) or `https://gemini.google.com/share/…` (legacy)
 - `https://copilot.microsoft.com/shares/…`
 

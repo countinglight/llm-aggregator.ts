@@ -8,6 +8,8 @@ import type { ProviderId } from './types'
 export interface ProviderMatch {
   provider: ProviderId
   shareId: string
+  /** Set for a chat shared from Codex / the ChatGPT desktop app, which has its own endpoint and format. */
+  variant?: 'codex'
 }
 
 /** Human-readable chatbot label per provider (used as a fallback tag / model label). */
@@ -50,6 +52,9 @@ export function detectProvider(rawUrl: string): ProviderMatch | null {
   if (host === 'chatgpt.com' || host.endsWith('.chatgpt.com') || host === 'chat.openai.com') {
     const m = path.match(/\/share\/(?:e\/)?([\w-]+)/i)
     if (m) return { provider: 'chatgpt', shareId: m[1] }
+    // Codex / ChatGPT desktop app: chatgpt.com/s/cx_<32 hex>. Other /s/ links are not chats.
+    const codex = path.match(/^\/s\/(cx_[0-9a-f]{32})\/?$/i)
+    if (codex) return { provider: 'chatgpt', shareId: codex[1].toLowerCase(), variant: 'codex' }
   }
 
   // Gemini: legacy gemini.google.com/share/<id> or share.gemini.google/<id>.
